@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findLinkSpans, linkedEntries, rebaseIntoArchive, relativePath, resolveRef, rewriteLinks } from '../src/link-rewrite.ts';
+import { findLinkSpans, linkedEntries, noteLinkTarget, packLinkedFiles, rebaseIntoArchive, relativePath, resolveRef, rewriteLinks } from '../src/link-rewrite.ts';
 
 const files = ['index.md', 'docs/guide.md', 'docs/setup.md', 'images/logo.png', 'docs/images/shot.png', 'My Notes.md'];
 
@@ -151,4 +151,48 @@ test('rebase: wikilinks, URLs, fragments, skipped and unresolved links stay as w
 
 test('rebase: HTML href and src', () => {
   assert.equal(rebase('<a href="Grace%20Hopper.md">G</a>'), '<a href="../Grace%20Hopper.md">G</a>');
+});
+
+// ---- packLinkedFiles: copying a note's attachments into an archive ----
+
+const files2 = ['People/Ada Lovelace.md', 'People/notes.pdf', 'Docs/Report Q1.pdf', 'Audio/clip.mp3', 'Archives/Field Guide.mdz'];
+const lookup2 = {
+  exists: (p: string) => files2.includes(p),
+  find: (link: string) => files2.find((f) => f === link || f.endsWith(`/${link}`)) ?? null,
+};
+const place = (p: string) => (/\.(md|mdz)$/.test(p) ? null : `${p.endsWith('.pdf') ? 'pdf' : 'audio'}/${p.split('/').pop()}`);
+
+test('noteLinkTarget: relative to the note first, then by lookup', () => {
+  assert.equal(noteLinkTarget('notes.pdf', 'People', lookup2), 'People/notes.pdf');
+  assert.equal(noteLinkTarget('../Docs/Report Q1.pdf', 'People', lookup2), 'Docs/Report Q1.pdf');
+  assert.equal(noteLinkTarget('clip.mp3', 'People', lookup2), 'Audio/clip.mp3');
+  assert.equal(noteLinkTarget('nope.pdf', 'People', lookup2), null);
+});
+
+test('packLinkedFiles: every syntax points at the copy, each file once; notes and archives stay links', () => {
+  const md = [
+    '[report](../Docs/Report%20Q1.pdf#page=2)',
+    '[[Report Q1.pdf|again]]',
+    '![[clip.mp3]]',
+    '[local](<notes.pdf>)',
+    '[Ada](Ada%20Lovelace.md) [FG](../Archives/Field%20Guide.mdz)',
+    '![pic](images/x.png)',
+  ].join('\n');
+  const r = packLinkedFiles(md, 'People', lookup2, place, new Set(['images/x.png']));
+  assert.equal(
+    r.text,
+    [
+      '[report](pdf/Report%20Q1.pdf#page=2)',
+      '[[pdf/Report Q1.pdf|again]]',
+      '![[audio/clip.mp3]]',
+      '[local](<pdf/notes.pdf>)',
+      '[Ada](Ada%20Lovelace.md) [FG](../Archives/Field%20Guide.mdz)',
+      '![pic](images/x.png)',
+    ].join('\n')
+  );
+  assert.deepEqual(r.files, [
+    { from: 'Docs/Report Q1.pdf', to: 'pdf/Report Q1.pdf' },
+    { from: 'Audio/clip.mp3', to: 'audio/clip.mp3' },
+    { from: 'People/notes.pdf', to: 'pdf/notes.pdf' },
+  ]);
 });

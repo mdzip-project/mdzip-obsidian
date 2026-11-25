@@ -327,6 +327,64 @@ export function rebaseIntoArchive(
   });
 }
 
+/**
+ * The vault path a link written in a note in `noteDir` points at: by path
+ * relative to the note first, then by Obsidian's own lookup. `plain` is the
+ * decoded path, without its fragment. Null when it doesn't reach a file.
+ */
+export function noteLinkTarget(plain: string, noteDir: string, lookup: NoteLinkLookup): string | null {
+  if (!plain || plain.startsWith('/') || plain.includes('\\')) return null;
+  const stack = noteDir ? noteDir.split('/') : [];
+  let inside = true;
+  for (const s of plain.split('/')) {
+    if (s === '' || s === '.') continue;
+    if (s === '..') {
+      if (!stack.length) inside = false;
+      stack.pop();
+    } else stack.push(s);
+  }
+  if (inside && lookup.exists(stack.join('/'))) return stack.join('/');
+  return lookup.find(plain);
+}
+
+/** A vault file copied into an archive. */
+export interface PackedFile {
+  /** Its vault path. */
+  from: string;
+  /** Its path in the archive. */
+  to: string;
+}
+
+/**
+ * Point a note's links to vault files at copies inside the archive: for each
+ * link (any syntax) that reaches a vault file, `place` gives the archive path
+ * for it, or null to leave the link alone (a note, another archive). Each
+ * file is placed once, however many links reach it. Paths in `skip` already
+ * point inside the archive.
+ */
+export function packLinkedFiles(
+  markdown: string,
+  noteDir: string,
+  lookup: NoteLinkLookup,
+  place: (vaultPath: string) => string | null,
+  skip: ReadonlySet<string> = new Set()
+): { text: string; files: PackedFile[] } {
+  const placed = new Map<string, string | null>();
+  const text = replaceLinkPaths(markdown, (pathPart, span) => {
+    if (skip.has(pathPart)) return null;
+    const plain = span.syntax === 'wiki' || span.angled ? (decode(pathPart) ?? pathPart) : decode(pathPart);
+    if (!plain || skip.has(plain)) return null;
+    const from = noteLinkTarget(plain, noteDir, lookup);
+    if (!from) return null;
+    if (!placed.has(from)) placed.set(from, place(from));
+    const to = placed.get(from);
+    if (!to) return null;
+    return span.syntax === 'wiki' || span.angled ? to : encodePath(to);
+  });
+  const files = [...placed].filter((e): e is [string, string] => e[1] !== null).map(([from, to]) => ({ from, to }));
+  return { text, files };
+}
+
 /** The archive entries a document links to (resolved, inside the archive). */
 export function linkedEntries(markdown: string, from: string, index: EntryIndex): string[] {
   const found = new Set<string>();

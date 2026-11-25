@@ -675,12 +675,12 @@ export default class MdzPlugin extends Plugin {
    */
   private async exportNoteAsMdz(file: TFile): Promise<void> {
     try {
-      const { text, images } = await packNote(this.app, file, await this.app.vault.read(file));
+      const { text, images, attachments } = await packNote(this.app, file, await this.app.vault.read(file));
       const archiveName = file.basename;
       const mdzPath = availablePath(this.app, file.parent?.path ?? '', file.basename, 'mdz');
 
       const result = await MdzPackagerCore.buildArchive(
-        [{ path: 'index.md', text }, ...images.map((img) => ({ path: img.path, data: img.data }))],
+        [{ path: 'index.md', text }, ...[...images, ...attachments].map((f) => ({ path: f.path, data: f.data }))],
         archiveName,
         {
           createIndex: false,
@@ -694,8 +694,8 @@ export default class MdzPlugin extends Plugin {
 
       const arrayBuffer = await result.blob.arrayBuffer();
       await this.app.vault.createBinary(mdzPath, arrayBuffer);
-      const n = images.length;
-      new Notice(`MDZip created: ${mdzPath}` + (n ? ` (with ${n} image${n === 1 ? '' : 's'})` : ''));
+      const counts = [plural(images.length, 'image'), plural(attachments.length, 'attachment')].filter(Boolean);
+      new Notice(`MDZip created: ${mdzPath}` + (counts.length ? ` (with ${counts.join(' and ')})` : ''));
     } catch (err) {
       new Notice(
         `Export failed: ${err instanceof Error ? err.message : String(err)}`
@@ -780,4 +780,9 @@ function unresolvedMessage(link: string, reason: string): string {
     default:
       return `Can't find "${link}".`;
   }
+}
+
+/** `3 images`, `1 image`, or '' for none. */
+function plural(n: number, word: string): string {
+  return n ? `${n} ${word}${n === 1 ? '' : 's'}` : '';
 }

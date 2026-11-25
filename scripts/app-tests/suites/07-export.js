@@ -81,3 +81,27 @@ await check('Export packs embedded vault images into images/ and leaves the note
     detail: r,
   };
 });
+
+await check('Export copies linked attachments (PDF, audio) into type folders; notes stay links', async () => {
+  const dir = await scratch();
+  const bytes = new TextEncoder().encode('%PDF-1.4 test').buffer;
+  if (!file(`${dir}/Report Q1.pdf`)) await app.vault.createBinary(`${dir}/Report Q1.pdf`, bytes);
+  if (!file(`${dir}/clip.mp3`)) await app.vault.createBinary(`${dir}/clip.mp3`, new Uint8Array([0x49, 0x44, 0x33]).buffer);
+  if (!file(`${dir}/Sibling.md`)) await app.vault.create(`${dir}/Sibling.md`, '# Sibling\n');
+  const md = `${dir}/Attached.md`;
+  await app.vault.create(md, '# Attached\n\n[report](Report%20Q1.pdf) and [[Report Q1.pdf|again]], ![[clip.mp3]], [sib](Sibling.md)\n');
+  await sleep(800);
+  await openFile(md);
+  app.commands.executeCommandById('mdzip:export-note-as-mdz');
+  const mdz = await waitFor(() => file(`${dir}/Attached.mdz`), 5000);
+  const leaf = await openFile(mdz.path);
+  const entries = leaf.view.listArchiveEntries().map((e) => e.path).filter((p) => !p.endsWith('/'));
+  const text = leaf.view.editor.getValue();
+  return {
+    ok:
+      entries.includes('pdf/Report-Q1.pdf') && entries.includes('audio/clip.mp3') && entries.length === 4 &&
+      text.includes('[report](pdf/Report-Q1.pdf)') && text.includes('[[pdf/Report-Q1.pdf|again]]') &&
+      text.includes('![[audio/clip.mp3]]') && text.includes('[sib](../Sibling.md)'),
+    detail: { entries, text },
+  };
+});
