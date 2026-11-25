@@ -2,6 +2,7 @@ import { App, PluginSettingTab, SettingDefinitionItem } from 'obsidian';
 import type MdzPlugin from './main';
 import type { MarkdownPasteBehavior } from './convert';
 import type { ImageInsertMode } from './image-format';
+import type { ExportChoices } from './export';
 
 export interface MdzSettings {
   /** What happens when an image is pasted or dropped into a regular Markdown note. */
@@ -18,6 +19,8 @@ export interface MdzSettings {
    * or a dialog with size and alignment each time.
    */
   archiveImages: ImageInsertMode;
+  /** The Export dialog's last choices (format, where to save); filled in from DEFAULT_EXPORT. */
+  export?: Partial<ExportChoices>;
 }
 
 export const DEFAULT_SETTINGS: MdzSettings = {

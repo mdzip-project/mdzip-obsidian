@@ -10,7 +10,6 @@ import {
   ViewState,
   WorkspaceLeaf,
 } from 'obsidian';
-import { MdzPackagerCore } from '@mdzip/core-js';
 import { around } from 'monkey-around';
 import { MdzView, VIEW_TYPE_MDZ, openArchive, readEntryMarkdown } from './mdz-view';
 import { isBareName, LinkTarget, mentionsArchive } from './links';
@@ -24,7 +23,8 @@ import { MdzContentsView, VIEW_TYPE_MDZ_CONTENTS } from './contents-view';
 import { addSupportFile, type SupportFileKind } from './support-files';
 import { archiveActions, type ArchiveActions } from './archive-actions';
 import { imageMarkup } from './image-insert-modal';
-import { availablePath, ConvertNoteModal, convertNoteToMdz, InsertTarget, packNote, pasteIntoVault } from './convert';
+import { ConvertNoteModal, convertNoteToMdz, InsertTarget, pasteIntoVault } from './convert';
+import { DEFAULT_EXPORT, ExportModal } from './export';
 import { dropPosition, imageFiles, readNow } from './images';
 import { watchArchiveRenames } from './archive-rename';
 import { attachmentFolder, describeFolder } from './attachment-folder';
@@ -120,7 +120,7 @@ export default class MdzPlugin extends Plugin {
     }
 
     // File menu (right-click in Files, and a tab's "More options"): archive
-    // actions for .mdz files, and Convert to MDZip and Export as .mdz for notes.
+    // actions for .mdz files, and Convert to MDZip and Export for notes.
     this.registerEvent(
       this.app.workspace.on('file-menu', (menu, file) => {
         if (!(file instanceof TFile)) return;
@@ -153,9 +153,9 @@ export default class MdzPlugin extends Plugin {
           menu.addItem((item) =>
             item
               .setSection('action')
-              .setTitle('Export as .mdz')
+              .setTitle('Export as .mdz or .zip…')
               .setIcon('package-open')
-              .onClick(() => void this.exportNoteAsMdz(file))
+              .onClick(() => this.exportNote(file))
           );
         }
       })
@@ -245,15 +245,15 @@ export default class MdzPlugin extends Plugin {
       },
     });
 
-    // Command: export the active Markdown note as a .mdz archive
+    // Command: export the active Markdown note as a .mdz (or .zip) archive
     this.addCommand({
       id: 'export-note-as-mdz',
-      name: 'Export note as .mdz',
+      name: 'Export note as .mdz or .zip…',
       checkCallback: (checking: boolean) => {
         const activeFile = this.app.workspace.getActiveFile();
         if (activeFile && activeFile.extension === 'md') {
           if (!checking) {
-            void this.exportNoteAsMdz(activeFile);
+            this.exportNote(activeFile);
           }
           return true;
         }
@@ -667,40 +667,12 @@ export default class MdzPlugin extends Plugin {
 
   // ---- Commands ----
 
-  /**
-   * Pack a Markdown note and the vault images it embeds into a new .mdz
-   * archive placed in the same vault folder. The note itself is left as it
-   * is. Never overwrites: if `Note.mdz` is taken, the export goes to
-   * `Note 1.mdz`, `Note 2.mdz`, …
-   */
-  private async exportNoteAsMdz(file: TFile): Promise<void> {
-    try {
-      const { text, images, attachments } = await packNote(this.app, file, await this.app.vault.read(file));
-      const archiveName = file.basename;
-      const mdzPath = availablePath(this.app, file.parent?.path ?? '', file.basename, 'mdz');
-
-      const result = await MdzPackagerCore.buildArchive(
-        [{ path: 'index.md', text }, ...[...images, ...attachments].map((f) => ({ path: f.path, data: f.data }))],
-        archiveName,
-        {
-          createIndex: false,
-          mapFiles: false,
-          filters: ['**/*'],
-          mode: 'document',
-          entryPoint: 'index.md',
-          title: archiveName,
-        }
-      );
-
-      const arrayBuffer = await result.blob.arrayBuffer();
-      await this.app.vault.createBinary(mdzPath, arrayBuffer);
-      const counts = [plural(images.length, 'image'), plural(attachments.length, 'attachment')].filter(Boolean);
-      new Notice(`MDZip created: ${mdzPath}` + (counts.length ? ` (with ${counts.join(' and ')})` : ''));
-    } catch (err) {
-      new Notice(
-        `Export failed: ${err instanceof Error ? err.message : String(err)}`
-      );
-    }
+  /** Open the Export dialog for a note, remembering its choices. */
+  private exportNote(file: TFile): void {
+    new ExportModal(this.app, file, { ...DEFAULT_EXPORT, ...this.settings.export }, (choices) => {
+      this.settings = { ...this.settings, export: choices };
+      void this.saveSettings();
+    }).open();
   }
 
   /**
@@ -782,7 +754,3 @@ function unresolvedMessage(link: string, reason: string): string {
   }
 }
 
-/** `3 images`, `1 image`, or '' for none. */
-function plural(n: number, word: string): string {
-  return n ? `${n} ${word}${n === 1 ? '' : 's'}` : '';
-}

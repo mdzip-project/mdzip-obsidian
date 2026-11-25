@@ -2,6 +2,32 @@
 // from inside the exported archive. Runs on scratch notes.
 
 const plugin = app.plugins.plugins.mdzip;
+const savedChoices = plugin.settings.export;
+
+/** Set a form field in a dialog the way typing would. */
+const setField = (el, value) => {
+  el.value = value;
+  el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+};
+
+/**
+ * Run the Export command on the open note and answer its dialog. `to` is
+ * 'vault' or a folder on disk; `format` 'mdz' or 'zip'; `name` the file name.
+ */
+const runExport = async ({ to = 'vault', format = 'mdz', name } = {}) => {
+  app.commands.executeCommandById('mdzip:export-note-as-mdz');
+  const dialog = await waitFor(() => (/^Export /.test(lastModal()?.querySelector('.modal-title')?.textContent ?? '') ? lastModal() : null), 3000);
+  const texts = dialog.querySelectorAll('input[type=text]');
+  const selects = dialog.querySelectorAll('select:not(.is-measuring)');
+  if (name) setField(texts[0], name);
+  setField(selects[0], format);
+  if (selects[1]) {
+    setField(selects[1], to === 'vault' ? 'vault' : 'folder');
+    if (to !== 'vault') setField(texts[1], to);
+  }
+  clickButton(dialog, 'Export');
+  await waitFor(() => !dialog.isConnected, 5000);
+};
 
 /** Make a note in a scratch folder linking to an archive elsewhere and to a note next to it, then export it. */
 const exportNote = async (name) => {
@@ -15,7 +41,7 @@ const exportNote = async (name) => {
   );
   await sleep(800);
   await openFile(md);
-  app.commands.executeCommandById('mdzip:export-note-as-mdz');
+  await runExport();
   return { dir, md };
 };
 
@@ -49,7 +75,7 @@ await check('Export never overwrites: a second export goes to "Name 1.mdz"', asy
   await waitFor(() => file(first), 5000);
   const bytes = new Uint8Array(await app.vault.adapter.readBinary(first)).join(',');
   await openFile(md);
-  app.commands.executeCommandById('mdzip:export-note-as-mdz');
+  await runExport();
   const second = await waitFor(() => file(`${dir}/Twice 1.mdz`), 5000);
   const same = new Uint8Array(await app.vault.adapter.readBinary(first)).join(',') === bytes;
   return { ok: !!second && same, detail: { second: !!second, firstUnchanged: same } };
@@ -62,7 +88,7 @@ await check('Export packs embedded vault images into images/ and leaves the note
   await app.vault.create(md, body);
   await sleep(800);
   await openFile(md);
-  app.commands.executeCommandById('mdzip:export-note-as-mdz');
+  await runExport();
   const mdz = await waitFor(() => file(`${dir}/Pictures.mdz`), 5000);
   const leaf = await openFile(mdz.path);
   const entries = leaf.view.listArchiveEntries().map((e) => e.path);
@@ -92,7 +118,7 @@ await check('Export copies linked attachments (PDF, audio) into type folders; no
   await app.vault.create(md, '# Attached\n\n[report](Report%20Q1.pdf) and [[Report Q1.pdf|again]], ![[clip.mp3]], [sib](Sibling.md)\n');
   await sleep(800);
   await openFile(md);
-  app.commands.executeCommandById('mdzip:export-note-as-mdz');
+  await runExport();
   const mdz = await waitFor(() => file(`${dir}/Attached.mdz`), 5000);
   const leaf = await openFile(mdz.path);
   const entries = leaf.view.listArchiveEntries().map((e) => e.path).filter((p) => !p.endsWith('/'));
@@ -105,3 +131,58 @@ await check('Export copies linked attachments (PDF, audio) into type folders; no
     detail: { entries, text },
   };
 });
+
+await check('Export as .zip: the same archive with a .zip name', async () => {
+  const dir = await scratch();
+  const md = `${dir}/Zipped.md`;
+  await app.vault.create(md, '# Zipped\n');
+  await sleep(500);
+  await openFile(md);
+  await runExport({ format: 'zip' });
+  const zipPath = `${dir}/Zipped.zip`;
+  const ok = await waitFor(() => app.vault.adapter.exists(zipPath), 5000);
+  const bytes = ok ? new Uint8Array(await app.vault.adapter.readBinary(zipPath)) : new Uint8Array();
+  const text = new TextDecoder().decode(bytes);
+  return { ok: bytes[0] === 0x50 && bytes[1] === 0x4b && text.includes('manifest.json') && text.includes('index.md'), detail: { exists: !!ok, size: bytes.length } };
+});
+
+await check('Export to a folder outside the vault, with a new name; never overwrites there either', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const folder = fs.mkdtempSync(path.join(require('os').tmpdir(), 'mdzip-export-'));
+  try {
+    const dir = await scratch();
+    const md = `${dir}/Outside.md`;
+    await app.vault.create(md, '# Outside\n');
+    await sleep(500);
+    await openFile(md);
+    await runExport({ to: folder, name: 'Shared copy' });
+    await openFile(md);
+    await runExport({ to: folder, name: 'Shared copy' });
+    const names = fs.readdirSync(folder).sort();
+    const inVault = !!file(`${dir}/Shared copy.mdz`);
+    return { ok: names.join('|') === 'Shared copy 1.mdz|Shared copy.mdz' && !inVault, detail: { names, inVault } };
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+await check('The dialog remembers the last format and destination', async () => {
+  const remembered = { ...plugin.settings.export };
+  const dir = await scratch();
+  const md = `${dir}/Remembered.md`;
+  await app.vault.create(md, '# Remembered\n');
+  await sleep(500);
+  await openFile(md);
+  await runExport({ format: 'zip' });
+  const after = { ...plugin.settings.export };
+  app.commands.executeCommandById('mdzip:export-note-as-mdz');
+  const dialog = await waitFor(() => lastModal(), 3000);
+  const shown = [...dialog.querySelectorAll('select:not(.is-measuring)')].map((s) => s.value);
+  dialog.querySelector('.modal-header-button, .modal-close-button')?.click();
+  await sleep(300);
+  return { ok: after.format === 'zip' && after.destination === 'vault' && shown[0] === 'zip' && shown[1] === 'vault', detail: { remembered, after, shown } };
+});
+
+plugin.settings.export = savedChoices;
+await plugin.saveSettings();
