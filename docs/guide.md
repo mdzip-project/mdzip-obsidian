@@ -57,8 +57,9 @@ Everything the plugin does, in detail. For a quick tour with screenshots, see th
 
 ## Privacy
 
-MDZip works only on your vault, on your device. It makes no network requests and collects nothing.
+MDZip works on your device only. It makes no network requests and collects nothing.
 
 - **Lists the files in your vault** to find `.mdz` archives, for MDZip search, the graph and the links panel, and to find notes that link into an archive so those links can follow it when it's renamed.
 - **Reads and writes vault files** through Obsidian: the `.mdz` archives you open or change, and notes whose links it updates.
+- **Writes outside the vault only when you export** to a folder on this computer (desktop): it writes that one `.mdz` or `.zip` file to the folder you choose, never replacing a file already there. Exporting reads the notes, images and attachments that go into the file; it doesn't change them.
 - **Uses the clipboard** only when you ask: _Copy path_ and _Copy link_ in the _Archive contents_ pane write to it, and pasting an image reads just that paste. It never reads the clipboard on its own.

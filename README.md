@@ -1,14 +1,25 @@
 # MDZip for Obsidian
 
-Keep a note and its pictures in one file. MDZip (`.mdz`) packs Markdown documents, their images and folders into a single file. This plugin opens and edits them right in Obsidian, in the same editor you use for every other note.
+Export a note, its images and the notes it links to as one .zip file. Or save it as .mdz: it's the same file either way. No attachments folder to zip up by hand, and no broken image links on the other end.
+
+MDZip (`.mdz`) is a ZIP of plain Markdown, so anyone can open it: with any unzip tool, in Obsidian with this plugin, or in MDZip Studio, VS Code or [MDZip.org](https://mdzip.org). And this plugin opens `.mdz` files right in Obsidian, so you can keep a note and its pictures together as one file and edit it like any other note.
 
 ![An .mdz open in Obsidian, with its documents and images listed in the Archive contents pane](https://raw.githubusercontent.com/mdzip-project/mdzip-obsidian/main/docs/images/welcome.webp)
 
-## Why use it
+## What you can do
 
-- **One file to share.** Send a guide, a report or a whole project as one `.mdz`, images included. No attachments folder to forget.
-- **Opens anywhere.** An `.mdz` is a ZIP of plain Markdown files. MDZip Studio, VS Code and [MDZip.org](https://mdzip.org) open it too, and any unzip tool gets the files back out.
-- **Nothing new to learn.** Live preview, source mode, reading view, properties and hotkeys work as they do for any note.
+- **Export a note to share.** Right-click a note and choose **Export as .mdz or .zip…**. You get one file holding the note, its images and attachments, plus the notes it links to if you like. Save it as `.mdz` or `.zip`: it's the same file either way, so the person you send it to can just unzip it. Nothing in your vault changes.
+- **Keep a note and its images together.** Choose **Convert to MDZip** (or paste an image and choose **Convert**), and the note and its pictures live in one `.mdz` that you keep editing like any other note.
+- **Open `.mdz` files people send you.** Drop one into your vault and click it. Live preview, source mode, reading view, properties and hotkeys work as usual.
+- **Search, link and graph them.** MDZip search looks inside every archive, and archive documents appear in the graph linked to your notes.
+- **On your phone too.** Works in Obsidian's mobile app.
+
+## Get started
+
+1. In Obsidian, open **Settings → Community plugins → Browse**, search for **MDZip**, then install and enable it.
+2. Right-click a note and choose **Export as .mdz or .zip…** to make a file to share.
+3. Or right-click a note and choose **Convert to MDZip** to keep it as an `.mdz` in your vault.
+4. Or drop an `.mdz` you already have into your vault and click it.
 
 ## Edit it like a normal note
 
@@ -40,21 +51,19 @@ It works in Obsidian's mobile app as well as on desktop.
 
 ![The trail guide and its Archive contents pane on a phone](https://raw.githubusercontent.com/mdzip-project/mdzip-obsidian/main/docs/images/phone.webp)
 
-## Get started
+## Limits
 
-1. In Obsidian, open **Settings → Community plugins → Browse**, search for **MDZip**, then install and enable it.
-2. Right-click a note and choose **Convert to MDZip**, or paste an image into a note and choose **Convert** when asked.
-3. Or drop an `.mdz` you already have into your vault and click it.
+Converted notes live inside an `.mdz`, and Obsidian's core features only index `.md` files. So:
 
-## Good to know
+- Obsidian's own search, quick switcher and backlinks don't look inside archives. MDZip search and the **Archive links** panel cover them.
+- When you move a file inside an archive, links to it from regular notes aren't updated. Links between documents inside the archive are.
+- Deleting a file inside an archive can't be undone, because Obsidian's trash doesn't see it. MDZip asks first.
 
-- Obsidian's own search, quick switcher and backlinks don't look inside archives. Use **MDZip search** and the **Archive links** panel instead.
-- Links from regular notes into an archive aren't updated when you move a file inside that archive.
-- Deleting a file inside an archive can't be undone: Obsidian's trash doesn't see it.
+Exporting doesn't have these limits. Your notes stay as `.md` files, and the `.mdz` is a copy.
 
 ## Privacy
 
-MDZip works only on your vault, on your device. It makes no network requests and collects nothing. [Details](https://github.com/mdzip-project/mdzip-obsidian/blob/main/docs/guide.md#privacy).
+MDZip works on your device only. It makes no network requests and collects nothing. It writes outside your vault only when you export to a folder you choose. [Details](https://github.com/mdzip-project/mdzip-obsidian/blob/main/docs/guide.md#privacy).
 
 ## Learn more
 

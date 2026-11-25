@@ -1,9 +1,9 @@
 {
   "id": "mdzip",
   "name": "MDZip",
-  "version": "0.1.1",
-  "minAppVersion": "1.14.5",
-  "description": "Open and edit .mdz (MDZip) archives: Markdown documents and their images in one file, with folders, links and search.",
+  "version": "0.2.0",
+  "minAppVersion": "1.13.7",
+  "description": "Export a note with its images, attachments and linked notes as one .mdz or .zip file (it's the same file either way). Open, edit, search and graph .mdz files like any note, on desktop and mobile.",
   "author": "mdzip-project",
   "authorUrl": "https://github.com/mdzip-project",
   "isDesktopOnly": false
