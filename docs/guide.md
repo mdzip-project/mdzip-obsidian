@@ -16,7 +16,7 @@ Everything the plugin does, in detail. For a quick tour with screenshots, see th
 | Open another document (project archives) | Click a link to it, click it in the _Archive contents_ pane, or Command Palette → _MDZip: Open document in archive_ |
 | Switch to reading view | Use the reading/editing toggle in the tab header, as for any note |
 | Convert a note to `.mdz` | Paste or drop an image into it and choose **Convert**, or Command Palette → _MDZip: Convert note to .mdz_ |
-| Export note as `.mdz` | Right-click a note → _Export as .mdz_, or Command Palette → _MDZip: Export note as .mdz_ |
+| Export a note to share | Right-click a note → _Export as .mdz or .zip…_, or Command Palette → _MDZip: Export note as .mdz or .zip…_ |
 | Extract Markdown | Command Palette → _MDZip: Extract Markdown from .mdz_ (with an `.mdz` file open) |
 
 ## Features
@@ -38,7 +38,13 @@ Everything the plugin does, in detail. For a quick tour with screenshots, see th
 - **Links panel for archive documents** — the _Archive links_ panel (the icon in an `.mdz` tab's header, or Command Palette → _MDZip: Show links for the current document_) lists what links to the open archive document (other archive documents, and notes linking to it or to the `.mdz` itself), what it links to, and links that aren't found. On a regular note it lists only the archive documents that link to it and its links into archives — the part Obsidian's own backlinks and outgoing-links panes can't see — and says so; a note with no such links shows a single "No links to or from archives" line.
 - **Convert to MDZip** — right-click a note in Files (or use the note's ⋮ menu) and choose _Convert to MDZip_; the _Convert note to .mdz_ command does the same.
 - **Turn a note into an `.mdz` when you paste an image** — pasting or dropping an image into a regular Markdown note asks whether to convert the note to `.mdz` so the image lives inside it. Converting renames `Note.md` to `Note.mdz` (links to it are updated) and copies the images the note already embeds into the archive; the vault copies are left in place. Choose _Ask each time_, _Convert the note to .mdz_ or _Save to the vault as usual_ under **Settings → MDZip**. The _Convert note to .mdz_ command does the same without an image.
-- **Export note as `.mdz`** — right-click a note in Files (or use the note's ⋮ menu) and choose _Export as .mdz_, or run the command on the open note, to package it into a new `.mdz` file placed alongside it in the vault. Images the note embeds from the vault are copied in under `images/`, and its links to other vault files are adjusted so they still work from inside the archive. The note and the vault images are left as they are. It never replaces an existing file: if `Note.mdz` is taken, the export is saved as `Note 1.mdz` (then `Note 2.mdz`, …).
+- **Export a note as `.mdz` or `.zip`** — right-click a note in Files (or use the note's ⋮ menu) and choose _Export as .mdz or .zip…_, or run _Export note as .mdz or .zip…_ on the open note. Exporting makes a copy to share; your notes stay as they are. The dialog asks for:
+  - **File name** — the note's name to start with.
+  - **Format** — `.mdz` or `.zip`. It's the same file either way (an `.mdz` is a ZIP), so either can be renamed to the other. A `.zip` opens with a double-click on any computer; an `.mdz` opens in MDZip apps and here.
+  - **Linked notes** — _None_, _Notes it links to_ (the default), or _Everything it links to, all the way down_ (up to 500 notes), with a count of what that adds. With linked notes the export is a project archive that opens on your note; the other notes keep their paths from its folder, or go under `notes/` when they're elsewhere in the vault.
+  - **Save to** (desktop) — a folder on this computer (your Downloads folder to start with, or _Browse…_), or next to the note in the vault. On mobile it's saved next to the note. Obsidian doesn't list `.zip` files, so a `.zip` saved in the vault won't show in Files.
+
+  Images the notes embed go in under `images/`, and other files they link to (PDFs, audio, video, anything else) under `pdf/`, `audio/`, `video/` or `files/`, one copy each. Links are rewritten to point at the copies; links to vault files that stay outside are adjusted so they still reach them from inside the archive, and wikilinks to them stay as written. Canvases, bases and other `.mdz` files stay links. An export never replaces an existing file: if `Note.mdz` is taken, it's saved as `Note 1.mdz` (then `Note 2.mdz`, …). The dialog remembers your format, linked-notes and save-to choices.
 - **Extract Markdown from `.mdz`** — command to pull the open document's Markdown out of an `.mdz` file and create a `.extracted.md` note in the vault.
 
 ## Limitations
