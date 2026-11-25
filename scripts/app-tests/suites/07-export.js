@@ -54,3 +54,30 @@ await check('Export never overwrites: a second export goes to "Name 1.mdz"', asy
   const same = new Uint8Array(await app.vault.adapter.readBinary(first)).join(',') === bytes;
   return { ok: !!second && same, detail: { second: !!second, firstUnchanged: same } };
 });
+
+await check('Export packs embedded vault images into images/ and leaves the note and the vault as they were', async () => {
+  const dir = await scratch();
+  const md = `${dir}/Pictures.md`;
+  const body = '# Pictures\n\n![photo](../Attachments/photo.png)\n\n![[photo.png|120]]\n';
+  await app.vault.create(md, body);
+  await sleep(800);
+  await openFile(md);
+  app.commands.executeCommandById('mdzip:export-note-as-mdz');
+  const mdz = await waitFor(() => file(`${dir}/Pictures.mdz`), 5000);
+  const leaf = await openFile(mdz.path);
+  const entries = leaf.view.listArchiveEntries().map((e) => e.path);
+  const text = leaf.view.editor.getValue();
+  const r = {
+    entries,
+    text,
+    noteUnchanged: (await app.vault.read(file(md))) === body,
+    vaultImageKept: !!file('Attachments/photo.png'),
+  };
+  return {
+    ok:
+      entries.filter((p) => p.startsWith('images/') && !p.endsWith('/')).length === 1 && entries.includes('images/photo.png') &&
+      text.includes('![photo](images/photo.png)') && text.includes('<img src="images/photo.png"') &&
+      r.noteUnchanged && r.vaultImageKept,
+    detail: r,
+  };
+});

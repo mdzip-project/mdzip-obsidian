@@ -24,7 +24,7 @@ import { MdzContentsView, VIEW_TYPE_MDZ_CONTENTS } from './contents-view';
 import { addSupportFile, type SupportFileKind } from './support-files';
 import { archiveActions, type ArchiveActions } from './archive-actions';
 import { imageMarkup } from './image-insert-modal';
-import { availablePath, ConvertNoteModal, convertNoteToMdz, InsertTarget, pasteIntoVault, rebaseNoteLinks } from './convert';
+import { availablePath, ConvertNoteModal, convertNoteToMdz, InsertTarget, packNote, pasteIntoVault } from './convert';
 import { dropPosition, imageFiles, readNow } from './images';
 import { watchArchiveRenames } from './archive-rename';
 import { attachmentFolder, describeFolder } from './attachment-folder';
@@ -668,23 +668,24 @@ export default class MdzPlugin extends Plugin {
   // ---- Commands ----
 
   /**
-   * Pack the content of a Markdown note into a new .mdz archive placed in
-   * the same vault folder. Never overwrites: if `Note.mdz` is taken, the
-   * export goes to `Note 1.mdz`, `Note 2.mdz`, …
+   * Pack a Markdown note and the vault images it embeds into a new .mdz
+   * archive placed in the same vault folder. The note itself is left as it
+   * is. Never overwrites: if `Note.mdz` is taken, the export goes to
+   * `Note 1.mdz`, `Note 2.mdz`, …
    */
   private async exportNoteAsMdz(file: TFile): Promise<void> {
     try {
-      const content = rebaseNoteLinks(this.app, file, await this.app.vault.read(file));
+      const { text, images } = await packNote(this.app, file, await this.app.vault.read(file));
       const archiveName = file.basename;
       const mdzPath = availablePath(this.app, file.parent?.path ?? '', file.basename, 'mdz');
 
       const result = await MdzPackagerCore.buildArchive(
-        [{ path: 'index.md', text: content }],
+        [{ path: 'index.md', text }, ...images.map((img) => ({ path: img.path, data: img.data }))],
         archiveName,
         {
           createIndex: false,
           mapFiles: false,
-          filters: ['**/*.md'],
+          filters: ['**/*'],
           mode: 'document',
           entryPoint: 'index.md',
           title: archiveName,
@@ -693,7 +694,8 @@ export default class MdzPlugin extends Plugin {
 
       const arrayBuffer = await result.blob.arrayBuffer();
       await this.app.vault.createBinary(mdzPath, arrayBuffer);
-      new Notice(`MDZip created: ${mdzPath}`);
+      const n = images.length;
+      new Notice(`MDZip created: ${mdzPath}` + (n ? ` (with ${n} image${n === 1 ? '' : 's'})` : ''));
     } catch (err) {
       new Notice(
         `Export failed: ${err instanceof Error ? err.message : String(err)}`

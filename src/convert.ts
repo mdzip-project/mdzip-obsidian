@@ -14,7 +14,7 @@ export interface InsertTarget {
 }
 
 /** An image to add to an archive, at an archive path. */
-interface ArchiveImage {
+export interface ArchiveImage {
   path: string;
   data: Uint8Array;
 }
@@ -149,6 +149,25 @@ export async function convertNoteToMdz(
   } catch (err) {
     new Notice(`Converting ${file.name} failed: ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+/**
+ * A note's text and images, ready to pack as the root of an archive saved
+ * next to it (Export): vault images it embeds are copied in under `images/`
+ * with their links rewritten, and its other links are re-based so they still
+ * reach the vault (see `rebaseNoteLinks`). The vault is left unchanged.
+ */
+export async function packNote(app: App, file: TFile, text: string): Promise<{ text: string; images: ArchiveImage[] }> {
+  const taken = new Set<string>();
+  const claim = (stem: string, ext: string) => {
+    let path = `images/${stem}.${ext}`;
+    for (let n = 1; taken.has(path.toLowerCase()); n++) path = `images/${stem}-${n}.${ext}`;
+    taken.add(path.toLowerCase());
+    return path;
+  };
+  const packed = await packEmbeddedImages(app, file, text, claim, new Set());
+  const skip = new Set(packed.images.map((img) => img.path));
+  return { text: rebaseNoteLinks(app, file, packed.text, skip), images: packed.images };
 }
 
 /**
