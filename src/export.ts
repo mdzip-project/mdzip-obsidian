@@ -2,13 +2,17 @@
 // and attachments, with links fixed up for inside the archive. The vault is
 // never changed, except for the new file when it's saved there.
 
-import { App, ButtonComponent, Modal, Notice, Platform, Setting, TFile } from 'obsidian';
-import { MdzPackagerCore } from '@mdzip/core-js';
-import { availablePath, packNote } from './convert';
+import { App, ButtonComponent, getLinkpath, Modal, Notice, Platform, Setting, TFile } from 'obsidian';
+import { MdzArchiveCore, MdzPackagerCore } from '@mdzip/core-js';
+import { availablePath, type ArchiveImage, noteDirOf, packEmbeddedImages, vaultLookup } from './convert';
+import { safeFileStem } from './images';
+import { rewriteForArchive } from './link-rewrite';
 
 export type ExportFormat = 'mdz' | 'zip';
 /** `vault`: next to the note. `folder`: a folder on this computer (desktop only). */
 export type ExportDestination = 'vault' | 'folder';
+/** Which linked notes go in too: none, the ones the note links to, or everything reachable from it. */
+export type LinkedNotes = 'none' | 'direct' | 'all';
 
 /** The export dialog's choices, remembered in the plugin settings. */
 export interface ExportChoices {
@@ -16,26 +20,150 @@ export interface ExportChoices {
   destination: ExportDestination;
   /** The folder for `folder`; empty means the Downloads folder. */
   folder: string;
+  notes: LinkedNotes;
 }
 
-export const DEFAULT_EXPORT: ExportChoices = { format: 'mdz', destination: 'folder', folder: '' };
+export const DEFAULT_EXPORT: ExportChoices = { format: 'mdz', destination: 'folder', folder: '', notes: 'direct' };
+
+/** The most notes one export takes, so "everything" in a big vault stays sane. */
+const MAX_NOTES = 500;
 
 /** What went into an export. */
 interface Built {
   bytes: ArrayBuffer;
+  notes: number;
   images: number;
   attachments: number;
 }
 
-/** Build the archive for a note. */
-export async function buildNoteExport(app: App, file: TFile, title: string): Promise<Built> {
-  const { text, images, attachments } = await packNote(app, file, await app.vault.read(file));
-  const result = await MdzPackagerCore.buildArchive(
-    [{ path: 'index.md', text }, ...[...images, ...attachments].map((f) => ({ path: f.path, data: f.data }))],
+/**
+ * The notes an export takes: the note itself, then the notes it links to
+ * (links, embeds and properties), breadth-first, to the chosen depth.
+ */
+export function collectNotes(app: App, file: TFile, depth: LinkedNotes): TFile[] {
+  const out = [file];
+  const seen = new Set([file.path]);
+  const levels = depth === 'none' ? 0 : depth === 'direct' ? 1 : Infinity;
+  let frontier = [file];
+  for (let level = 0; level < levels && frontier.length; level++) {
+    const next: TFile[] = [];
+    for (const note of frontier) {
+      const cache = app.metadataCache.getFileCache(note);
+      const refs = [...(cache?.links ?? []), ...(cache?.embeds ?? []), ...(cache?.frontmatterLinks ?? [])];
+      for (const ref of refs) {
+        const dest = app.metadataCache.getFirstLinkpathDest(getLinkpath(ref.link), note.path);
+        if (!dest || dest.extension.toLowerCase() !== 'md' || seen.has(dest.path)) continue;
+        seen.add(dest.path);
+        out.push(dest);
+        next.push(dest);
+        if (out.length >= MAX_NOTES) return out;
+      }
+    }
+    frontier = next;
+  }
+  return out;
+}
+
+/** Linked files that stay links rather than being copied into an export. */
+const NOT_ATTACHMENTS = new Set(['md', 'markdown', 'mdz', 'canvas', 'base']);
+
+/** The archive folder for an attachment, by type (spec Section 8.1). */
+function attachmentFolder(ext: string): string {
+  if (MdzArchiveCore.IMAGE_MIME_TYPES[ext]) return 'images';
+  if (ext === 'pdf') return 'pdf';
+  if (['mp3', 'wav', 'm4a', 'ogg', 'flac', 'aac', 'opus', '3gp'].includes(ext)) return 'audio';
+  if (['mp4', 'webm', 'mov', 'mkv', 'ogv'].includes(ext)) return 'video';
+  return 'files';
+}
+
+/**
+ * Build the archive for a note. One note: a document archive with the note
+ * as `index.md`. With linked notes: a project archive opening on the note,
+ * the others at their paths from its folder (or under `notes/` when they're
+ * elsewhere in the vault). Images and attachments are copied in once each,
+ * and every note's links are rewritten for its place in the archive.
+ */
+export async function buildNoteExport(app: App, file: TFile, title: string, depth: LinkedNotes = 'none'): Promise<Built> {
+  const notes = collectNotes(app, file, depth);
+  const archiveDir = noteDirOf(file);
+  const project = notes.length > 1;
+
+  const notePaths = new Map<string, string>();
+  for (const note of notes) {
+    let path: string;
+    if (note === file) path = project ? file.name : 'index.md';
+    else if (archiveDir && !note.path.startsWith(`${archiveDir}/`)) path = `notes/${note.path}`;
+    else path = archiveDir ? note.path.slice(archiveDir.length + 1) : note.path;
+    notePaths.set(note.path, path);
+  }
+
+  const taken = new Set([...notePaths.values()].map((p) => p.toLowerCase()));
+  const claimIn = (folder: string, stem: string, ext: string) => {
+    let path = `${folder}/${stem}.${ext}`;
+    for (let n = 1; taken.has(path.toLowerCase()); n++) path = `${folder}/${stem}-${n}.${ext}`;
+    taken.add(path.toLowerCase());
+    return path;
+  };
+  // Vault path → archive path, shared by every note so each file goes in once.
+  const imagePaths = new Map<string, string>();
+  const attachmentPaths = new Map<string, string | null>();
+  const placeAttachment = (vaultPath: string): string | null => {
+    const image = imagePaths.get(vaultPath);
+    if (image) return image;
+    if (!attachmentPaths.has(vaultPath)) {
+      const f = app.vault.getAbstractFileByPath(vaultPath);
+      const ext = f instanceof TFile ? f.extension.toLowerCase() : '';
+      attachmentPaths.set(
+        vaultPath,
+        f instanceof TFile && !NOT_ATTACHMENTS.has(ext)
+          ? claimIn(attachmentFolder(ext), safeFileStem(f.basename) || 'file', ext)
+          : null
+      );
+    }
+    return attachmentPaths.get(vaultPath) ?? null;
+  };
+
+  const entries: { path: string; text?: string; data?: Uint8Array }[] = [];
+  const images: ArchiveImage[] = [];
+  for (const note of notes) {
+    const docPath = notePaths.get(note.path)!;
+    const packed = await packEmbeddedImages(
+      app,
+      note,
+      await app.vault.read(note),
+      (stem, ext) => claimIn('images', stem, ext),
+      new Set(),
+      imagePaths
+    );
+    images.push(...packed.images);
+    const text = rewriteForArchive(packed.text, {
+      noteDir: noteDirOf(note),
+      docPath,
+      archiveDir,
+      lookup: vaultLookup(app, note),
+      place: (vaultPath) => notePaths.get(vaultPath) ?? placeAttachment(vaultPath),
+      rootPaths: new Set(imagePaths.values()),
+    });
+    entries.push({ path: docPath, text });
+  }
+  let attachments = 0;
+  for (const [vaultPath, path] of attachmentPaths) {
+    const f = app.vault.getAbstractFileByPath(vaultPath);
+    if (!path || !(f instanceof TFile)) continue;
+    entries.push({ path, data: new Uint8Array(await app.vault.readBinary(f)) });
+    attachments++;
+  }
+  entries.push(...images.map((img) => ({ path: img.path, data: img.data })));
+
+  const result = await MdzPackagerCore.buildArchive(entries, title, {
+    createIndex: false,
+    mapFiles: false,
+    filters: ['**/*'],
+    mode: project ? 'project' : 'document',
+    entryPoint: notePaths.get(file.path)!,
     title,
-    { createIndex: false, mapFiles: false, filters: ['**/*'], mode: 'document', entryPoint: 'index.md', title }
-  );
-  return { bytes: await result.blob.arrayBuffer(), images: images.length, attachments: attachments.length };
+  });
+  return { bytes: await result.blob.arrayBuffer(), notes: notes.length, images: images.length, attachments };
 }
 
 // ---- Files outside the vault (desktop only) ----
@@ -117,7 +245,7 @@ const BAD_NAME = /[\\/:*?"<>|\u0000-\u001f]/;
  */
 export async function exportNote(app: App, file: TFile, name: string, choices: ExportChoices): Promise<string | null> {
   try {
-    const built = await buildNoteExport(app, file, name);
+    const built = await buildNoteExport(app, file, name, choices.notes);
     const ext = choices.format;
     let saved: string;
     let onDisk = false;
@@ -132,9 +260,9 @@ export async function exportNote(app: App, file: TFile, name: string, choices: E
       await app.vault.createBinary(saved, built.bytes);
     }
 
-    const counts = [plural(built.images, 'image'), plural(built.attachments, 'attachment')].filter(Boolean);
+    const counts = [plural(built.notes - 1, 'linked note'), plural(built.images, 'image'), plural(built.attachments, 'attachment')].filter(Boolean);
     const fragment = createFragment((f) => {
-      f.appendText(`Exported ${saved}` + (counts.length ? ` with ${counts.join(' and ')}` : '') + '.');
+      f.appendText(`Exported ${saved}` + (counts.length ? ` with ${listOf(counts)}` : '') + '.');
       if (!onDisk && ext === 'zip') f.appendText(" Obsidian doesn't list .zip files; find it in the vault's folder.");
       if (onDisk) {
         f.createEl('br');
@@ -151,6 +279,11 @@ export async function exportNote(app: App, file: TFile, name: string, choices: E
     new Notice(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+function listOf(items: string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
 /** `3 images`, `1 image`, or '' for none. */
@@ -180,7 +313,7 @@ export class ExportModal extends Modal {
 
     this.setTitle(`Export ${this.file.basename}`);
     contentEl.createEl('p', {
-      text: 'One file with the note, its images and attachments. Your notes stay as they are.',
+      text: 'One file with the note, its images and attachments, and the notes it links to if you like. Your notes stay as they are.',
     });
 
     const nameSetting = new Setting(contentEl).setName('File name');
@@ -210,6 +343,29 @@ export class ExportModal extends Modal {
             checkName();
           })
       );
+
+    const notesSetting = new Setting(contentEl).setName('Linked notes');
+    const describeNotes = () => {
+      const n = collectNotes(this.app, this.file, c.notes).length - 1;
+      const more = n >= MAX_NOTES - 1 ? ' (the most one export takes)' : '';
+      notesSetting.setDesc(
+        c.notes === 'none'
+          ? 'Just this note. Links to other notes stay links to your vault.'
+          : n
+            ? `Adds ${plural(n, 'note')}${more}, with their images and attachments, as one project archive.`
+            : "This note doesn't link to any other notes."
+      );
+    };
+    notesSetting.addDropdown((d) =>
+      d
+        .addOptions({ none: 'None', direct: 'Notes it links to', all: 'Everything it links to, all the way down' })
+        .setValue(c.notes)
+        .onChange((v) => {
+          c.notes = v as LinkedNotes;
+          describeNotes();
+        })
+    );
+    describeNotes();
 
     if (outside) {
       const folderSetting = new Setting(contentEl).setName('Folder');

@@ -2,7 +2,7 @@ import { App, Editor, EditorPosition, MarkdownView, Modal, Notice, Setting, TFil
 import { MdzArchiveCore, MdzPackagerCore } from '@mdzip/core-js';
 import { blockPadding, imageExtension, safeFileStem } from './images';
 import { VIEW_TYPE_MDZ } from './mdz-view';
-import { type NoteLinkLookup, packLinkedFiles, rebaseIntoArchive } from './link-rewrite';
+import { type NoteLinkLookup, rebaseIntoArchive } from './link-rewrite';
 
 /** What to do with images pasted or dropped into a regular Markdown note. */
 export type MarkdownPasteBehavior = 'ask' | 'convert' | 'vault';
@@ -151,62 +151,12 @@ export async function convertNoteToMdz(
   }
 }
 
-/**
- * A note's text and images, ready to pack as the root of an archive saved
- * next to it (Export): vault images it embeds are copied in under `images/`
- * with their links rewritten, and its other links are re-based so they still
- * reach the vault (see `rebaseNoteLinks`). The vault is left unchanged.
- */
-export async function packNote(
-  app: App,
-  file: TFile,
-  text: string
-): Promise<{ text: string; images: ArchiveImage[]; attachments: ArchiveImage[] }> {
-  const taken = new Set<string>();
-  const claimIn = (folder: string, stem: string, ext: string) => {
-    let path = `${folder}/${stem}.${ext}`;
-    for (let n = 1; taken.has(path.toLowerCase()); n++) path = `${folder}/${stem}-${n}.${ext}`;
-    taken.add(path.toLowerCase());
-    return path;
-  };
-  const packed = await packEmbeddedImages(app, file, text, (stem, ext) => claimIn('images', stem, ext), new Set());
-  const skip = new Set(packed.images.map((img) => img.path));
-
-  // Then every other local file the note links to (PDFs, audio, …), except notes and archives.
-  const linked = packLinkedFiles(packed.text, noteDirOf(file), vaultLookup(app, file), (vaultPath) => {
-    const f = app.vault.getAbstractFileByPath(vaultPath);
-    if (!(f instanceof TFile)) return null;
-    const ext = f.extension.toLowerCase();
-    if (NOT_ATTACHMENTS.has(ext)) return null;
-    return claimIn(attachmentFolder(ext), safeFileStem(f.basename) || 'file', ext);
-  }, skip);
-  const attachments: ArchiveImage[] = [];
-  for (const { from, to } of linked.files) {
-    const f = app.vault.getAbstractFileByPath(from);
-    if (f instanceof TFile) attachments.push({ path: to, data: new Uint8Array(await app.vault.readBinary(f)) });
-    skip.add(to);
-  }
-  return { text: rebaseNoteLinks(app, file, linked.text, skip), images: packed.images, attachments };
-}
-
-/** Linked files that stay links rather than being copied into an export. */
-const NOT_ATTACHMENTS = new Set(['md', 'markdown', 'mdz', 'canvas', 'base']);
-
-/** The archive folder for an attachment, by type (spec Section 8.1). */
-function attachmentFolder(ext: string): string {
-  if (MdzArchiveCore.IMAGE_MIME_TYPES[ext]) return 'images';
-  if (ext === 'pdf') return 'pdf';
-  if (['mp3', 'wav', 'm4a', 'ogg', 'flac', 'aac', 'opus', '3gp'].includes(ext)) return 'audio';
-  if (['mp4', 'webm', 'mov', 'mkv', 'ogv'].includes(ext)) return 'video';
-  return 'files';
-}
-
-function noteDirOf(file: TFile): string {
+export function noteDirOf(file: TFile): string {
   return file.parent && file.parent.path !== '/' ? file.parent.path : '';
 }
 
 /** Vault lookups for resolving a note's links. */
-function vaultLookup(app: App, file: TFile): NoteLinkLookup {
+export function vaultLookup(app: App, file: TFile): NoteLinkLookup {
   return {
     exists: (path) => app.vault.getAbstractFileByPath(path) instanceof TFile,
     find: (link) => app.metadataCache.getFirstLinkpathDest(link, file.path)?.path ?? null,
@@ -229,16 +179,17 @@ export function rebaseNoteLinks(app: App, file: TFile, text: string, skip?: Read
  * `|width` / `|widthxheight`) and `![alt](path/to/image.png)`; links to
  * anything that isn't a vault image (notes, URLs) are left as-is.
  */
-async function packEmbeddedImages(
+export async function packEmbeddedImages(
   app: App,
   file: TFile,
   text: string,
   claim: (stem: string, ext: string) => string,
-  skip: Set<string>
+  skip: Set<string>,
+  /** Images already packed (vault path → archive path), shared across notes; only new ones are returned. */
+  byVaultPath = new Map<string, string>()
 ): Promise<{ text: string; images: ArchiveImage[]; shiftBefore: (offset: number) => number }> {
   const embed = /!\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]|!\[([^\]]*)\]\(<?([^)>\s]+)>?(?:\s+"[^"]*")?\)/g;
   const images: ArchiveImage[] = [];
-  const byVaultPath = new Map<string, string>();
   const edits: { start: number; end: number; replacement: string }[] = [];
 
   for (const m of text.matchAll(embed)) {

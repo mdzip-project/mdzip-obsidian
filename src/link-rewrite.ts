@@ -273,61 +273,6 @@ export interface NoteLinkLookup {
 const MDZ_NAME = /\.mdz$/i;
 
 /**
- * Re-base a vault note's Markdown and HTML links for its text moving to the
- * root of an archive saved in the note's own folder (Convert and Export).
- * From inside an archive, `..` climbs to the folder holding the `.mdz` (spec
- * Section 9.4), so a link that worked relative to the note needs one more
- * `../`. Links Obsidian found by vault path or shortest name are written out
- * as relative paths, so they work in other MDZip tools too. Wikilinks are
- * left alone: they still resolve by name. Links that don't resolve, and
- * paths in `skip` (entries already inside the archive, such as packed
- * images), are left as written.
- */
-export function rebaseIntoArchive(
-  markdown: string,
-  noteDir: string,
-  lookup: NoteLinkLookup,
-  skip: ReadonlySet<string> = new Set()
-): string {
-  const reaches = (path: string) => {
-    if (lookup.exists(path)) return true;
-    const segs = path.split('/');
-    return segs.some((s, i) => MDZ_NAME.test(s) && lookup.exists(segs.slice(0, i + 1).join('/')));
-  };
-  return replaceLinkPaths(markdown, (pathPart, span) => {
-    if (span.syntax === 'wiki' || skip.has(pathPart)) return null;
-    const plain = span.angled ? pathPart : decode(pathPart);
-    if (!plain || plain.startsWith('/') || plain.includes('\\') || skip.has(plain)) return null;
-
-    // Relative to the note: the same path, one level further up.
-    const stack = noteDir ? noteDir.split('/') : [];
-    let inside = true;
-    for (const s of plain.split('/')) {
-      if (s === '' || s === '.') continue;
-      if (s === '..') {
-        if (!stack.length) inside = false;
-        stack.pop();
-      } else stack.push(s);
-    }
-    if (inside && reaches(stack.join('/'))) return `../${pathPart}`;
-
-    // Found by Obsidian's lookup: write the path out relative to the note's folder.
-    const write = (path: string) => (span.angled ? path : encodePath(path));
-    const hit = lookup.find(plain);
-    if (hit) return write(`../${relativePath(noteDir, hit)}`);
-    const segs = plain.split('/');
-    const at = segs.findIndex((s) => MDZ_NAME.test(s));
-    if (at >= 0) {
-      const archive = lookup.find(segs.slice(0, at + 1).join('/'));
-      if (archive && MDZ_NAME.test(archive)) {
-        return write(['..', relativePath(noteDir, archive), ...segs.slice(at + 1)].join('/'));
-      }
-    }
-    return null;
-  });
-}
-
-/**
  * The vault path a link written in a note in `noteDir` points at: by path
  * relative to the note first, then by Obsidian's own lookup. `plain` is the
  * decoded path, without its fragment. Null when it doesn't reach a file.
@@ -347,42 +292,74 @@ export function noteLinkTarget(plain: string, noteDir: string, lookup: NoteLinkL
   return lookup.find(plain);
 }
 
-/** A vault file copied into an archive. */
-export interface PackedFile {
-  /** Its vault path. */
-  from: string;
-  /** Its path in the archive. */
-  to: string;
+/** Where a vault note's text goes in an archive, for `rewriteForArchive`. */
+export interface ArchivePlacement {
+  /** The note's vault folder (`''` is the vault root). */
+  noteDir: string;
+  /** The note's path in the archive. */
+  docPath: string;
+  /** The vault folder the `.mdz` is in, which `..` from the archive root reaches (spec Section 9.4). */
+  archiveDir: string;
+  lookup: NoteLinkLookup;
+  /**
+   * The archive path of a vault file that's copied into the archive (another
+   * note, an attachment), or null if it stays outside. Asked once per link.
+   */
+  place: (vaultPath: string) => string | null;
+  /** Paths already written as archive-root paths (packed images), made relative to the note's place. */
+  rootPaths?: ReadonlySet<string>;
 }
 
 /**
- * Point a note's links to vault files at copies inside the archive: for each
- * link (any syntax) that reaches a vault file, `place` gives the archive path
- * for it, or null to leave the link alone (a note, another archive). Each
- * file is placed once, however many links reach it. Paths in `skip` already
- * point inside the archive.
+ * Rewrite a vault note's links for its place in an archive. A link to a file
+ * that's copied in points at the copy; a Markdown or HTML link to a file that
+ * stays in the vault is re-based so it still reaches it from inside the
+ * archive (links into other archives keep their path inside them). Wikilinks
+ * to files left outside stay as written, since they resolve by name. URLs,
+ * `#fragment` links and links that don't resolve are left alone.
  */
-export function packLinkedFiles(
+export function rewriteForArchive(markdown: string, at: ArchivePlacement): string {
+  const docDir = dirOf(at.docPath);
+  return replaceLinkPaths(markdown, (pathPart, span) => {
+    const raw = span.syntax === 'wiki' || span.angled;
+    if (at.rootPaths?.has(pathPart)) return relativePath(docDir, pathPart);
+    const plain = raw ? (decode(pathPart) ?? pathPart) : decode(pathPart);
+    if (!plain || at.rootPaths?.has(plain)) return null;
+
+    let target = noteLinkTarget(plain, at.noteDir, at.lookup);
+    let rest: string[] = [];
+    if (!target) {
+      // A path into an archive: find the archive, keep the path inside it.
+      const segs = plain.split('/');
+      const i = segs.findIndex((s) => MDZ_NAME.test(s));
+      const archive = i >= 0 ? noteLinkTarget(segs.slice(0, i + 1).join('/'), at.noteDir, at.lookup) : null;
+      if (!archive || !MDZ_NAME.test(archive)) return null;
+      target = archive;
+      rest = segs.slice(i + 1);
+    }
+    const write = (path: string) => (raw ? path : encodePath(path));
+
+    const inside = rest.length ? null : at.place(target);
+    if (inside) return write(relativePath(docDir, inside));
+    if (span.syntax === 'wiki') return null;
+    return write(['../'.repeat(depthOf(at.docPath) + 1) + relativePath(at.archiveDir, target), ...rest].join('/'));
+  });
+}
+
+/**
+ * Re-base a vault note's Markdown and HTML links for its text moving to the
+ * root of an archive saved in the note's own folder (Convert): links to vault
+ * files get one more `../`, and links Obsidian found by vault path or name
+ * are written out as relative paths, so they work in other MDZip tools too.
+ * Paths in `skip` already point inside the archive.
+ */
+export function rebaseIntoArchive(
   markdown: string,
   noteDir: string,
   lookup: NoteLinkLookup,
-  place: (vaultPath: string) => string | null,
   skip: ReadonlySet<string> = new Set()
-): { text: string; files: PackedFile[] } {
-  const placed = new Map<string, string | null>();
-  const text = replaceLinkPaths(markdown, (pathPart, span) => {
-    if (skip.has(pathPart)) return null;
-    const plain = span.syntax === 'wiki' || span.angled ? (decode(pathPart) ?? pathPart) : decode(pathPart);
-    if (!plain || skip.has(plain)) return null;
-    const from = noteLinkTarget(plain, noteDir, lookup);
-    if (!from) return null;
-    if (!placed.has(from)) placed.set(from, place(from));
-    const to = placed.get(from);
-    if (!to) return null;
-    return span.syntax === 'wiki' || span.angled ? to : encodePath(to);
-  });
-  const files = [...placed].filter((e): e is [string, string] => e[1] !== null).map(([from, to]) => ({ from, to }));
-  return { text, files };
+): string {
+  return rewriteForArchive(markdown, { noteDir, docPath: 'index.md', archiveDir: noteDir, lookup, place: () => null, rootPaths: skip });
 }
 
 /** The archive entries a document links to (resolved, inside the archive). */

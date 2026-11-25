@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findLinkSpans, linkedEntries, noteLinkTarget, packLinkedFiles, rebaseIntoArchive, relativePath, resolveRef, rewriteLinks } from '../src/link-rewrite.ts';
+import { findLinkSpans, linkedEntries, noteLinkTarget, rebaseIntoArchive, relativePath, resolveRef, rewriteForArchive, rewriteLinks } from '../src/link-rewrite.ts';
 
 const files = ['index.md', 'docs/guide.md', 'docs/setup.md', 'images/logo.png', 'docs/images/shot.png', 'My Notes.md'];
 
@@ -153,14 +153,28 @@ test('rebase: HTML href and src', () => {
   assert.equal(rebase('<a href="Grace%20Hopper.md">G</a>'), '<a href="../Grace%20Hopper.md">G</a>');
 });
 
-// ---- packLinkedFiles: copying a note's attachments into an archive ----
+// ---- rewriteForArchive: notes and attachments copied into an archive ----
 
-const files2 = ['People/Ada Lovelace.md', 'People/notes.pdf', 'Docs/Report Q1.pdf', 'Audio/clip.mp3', 'Archives/Field Guide.mdz'];
+const files2 = ['People/Ada Lovelace.md', 'People/notes.pdf', 'Docs/Report Q1.pdf', 'Audio/clip.mp3', 'Archives/Field Guide.mdz', 'Notes/Ideas.md'];
 const lookup2 = {
   exists: (p: string) => files2.includes(p),
-  find: (link: string) => files2.find((f) => f === link || f.endsWith(`/${link}`)) ?? null,
+  find: (link: string) => files2.find((f) => f === link || f.endsWith(`/${link}`) || f.endsWith(`/${link}.md`)) ?? null,
 };
-const place = (p: string) => (/\.(md|mdz)$/.test(p) ? null : `${p.endsWith('.pdf') ? 'pdf' : 'audio'}/${p.split('/').pop()}`);
+// Attachments go in by type; Ideas.md is a linked note under notes/; Ada stays outside.
+const copies: Record<string, string> = {
+  'People/notes.pdf': 'pdf/notes.pdf',
+  'Docs/Report Q1.pdf': 'pdf/Report Q1.pdf',
+  'Audio/clip.mp3': 'audio/clip.mp3',
+  'Notes/Ideas.md': 'notes/Notes/Ideas.md',
+};
+const at = (docPath: string, noteDir = 'People') => ({
+  noteDir,
+  docPath,
+  archiveDir: 'People',
+  lookup: lookup2,
+  place: (p: string) => copies[p] ?? null,
+  rootPaths: new Set(['images/x.png']),
+});
 
 test('noteLinkTarget: relative to the note first, then by lookup', () => {
   assert.equal(noteLinkTarget('notes.pdf', 'People', lookup2), 'People/notes.pdf');
@@ -169,30 +183,34 @@ test('noteLinkTarget: relative to the note first, then by lookup', () => {
   assert.equal(noteLinkTarget('nope.pdf', 'People', lookup2), null);
 });
 
-test('packLinkedFiles: every syntax points at the copy, each file once; notes and archives stay links', () => {
+test('rewriteForArchive at the root: copies in every syntax, outside links re-based', () => {
   const md = [
     '[report](../Docs/Report%20Q1.pdf#page=2)',
     '[[Report Q1.pdf|again]]',
     '![[clip.mp3]]',
     '[local](<notes.pdf>)',
-    '[Ada](Ada%20Lovelace.md) [FG](../Archives/Field%20Guide.mdz)',
-    '![pic](images/x.png)',
+    '[ideas](../Notes/Ideas.md) [[Ideas#Plan|plan]]',
+    '[Ada](Ada%20Lovelace.md) [[Ada Lovelace]] [FG](../Archives/Field%20Guide.mdz/docs/x.md)',
+    '![pic](images/x.png) [web](https://example.com)',
   ].join('\n');
-  const r = packLinkedFiles(md, 'People', lookup2, place, new Set(['images/x.png']));
   assert.equal(
-    r.text,
+    rewriteForArchive(md, at('Trip.md')),
     [
       '[report](pdf/Report%20Q1.pdf#page=2)',
       '[[pdf/Report Q1.pdf|again]]',
       '![[audio/clip.mp3]]',
       '[local](<pdf/notes.pdf>)',
-      '[Ada](Ada%20Lovelace.md) [FG](../Archives/Field%20Guide.mdz)',
-      '![pic](images/x.png)',
+      '[ideas](notes/Notes/Ideas.md) [[notes/Notes/Ideas.md#Plan|plan]]',
+      '[Ada](../Ada%20Lovelace.md) [[Ada Lovelace]] [FG](../../Archives/Field%20Guide.mdz/docs/x.md)',
+      '![pic](images/x.png) [web](https://example.com)',
     ].join('\n')
   );
-  assert.deepEqual(r.files, [
-    { from: 'Docs/Report Q1.pdf', to: 'pdf/Report Q1.pdf' },
-    { from: 'Audio/clip.mp3', to: 'audio/clip.mp3' },
-    { from: 'People/notes.pdf', to: 'pdf/notes.pdf' },
-  ]);
+});
+
+test('rewriteForArchive in a subfolder: paths are relative to the note, outside links climb further', () => {
+  const md = '[report](../Docs/Report%20Q1.pdf) ![pic](images/x.png) [Ada](../People/Ada%20Lovelace.md)';
+  assert.equal(
+    rewriteForArchive(md, at('notes/Notes/Ideas.md', 'Notes')),
+    '[report](../../pdf/Report%20Q1.pdf) ![pic](../../images/x.png) [Ada](../../../Ada%20Lovelace.md)'
+  );
 });

@@ -14,15 +14,16 @@ const setField = (el, value) => {
  * Run the Export command on the open note and answer its dialog. `to` is
  * 'vault' or a folder on disk; `format` 'mdz' or 'zip'; `name` the file name.
  */
-const runExport = async ({ to = 'vault', format = 'mdz', name } = {}) => {
+const runExport = async ({ to = 'vault', format = 'mdz', name, notes = 'none' } = {}) => {
   app.commands.executeCommandById('mdzip:export-note-as-mdz');
   const dialog = await waitFor(() => (/^Export /.test(lastModal()?.querySelector('.modal-title')?.textContent ?? '') ? lastModal() : null), 3000);
   const texts = dialog.querySelectorAll('input[type=text]');
   const selects = dialog.querySelectorAll('select:not(.is-measuring)');
   if (name) setField(texts[0], name);
   setField(selects[0], format);
-  if (selects[1]) {
-    setField(selects[1], to === 'vault' ? 'vault' : 'folder');
+  setField(selects[1], notes);
+  if (selects[2]) {
+    setField(selects[2], to === 'vault' ? 'vault' : 'folder');
     if (to !== 'vault') setField(texts[1], to);
   }
   clickButton(dialog, 'Export');
@@ -181,7 +182,57 @@ await check('The dialog remembers the last format and destination', async () => 
   const shown = [...dialog.querySelectorAll('select:not(.is-measuring)')].map((s) => s.value);
   dialog.querySelector('.modal-header-button, .modal-close-button')?.click();
   await sleep(300);
-  return { ok: after.format === 'zip' && after.destination === 'vault' && shown[0] === 'zip' && shown[1] === 'vault', detail: { remembered, after, shown } };
+  return { ok: after.format === 'zip' && after.destination === 'vault' && shown[0] === 'zip' && shown[2] === 'vault', detail: { remembered, after, shown } };
+});
+
+/** A hub note linking to a sibling (which links on to a deeper note and embeds a photo) and to a note elsewhere. */
+const makeHub = async (name) => {
+  const dir = await scratch();
+  const up = '../'.repeat(dir.split('/').length);
+  await app.vault.create(`${dir}/${name} Deep.md`, '# Deep\n');
+  await app.vault.create(`${dir}/${name} Sibling.md`, `# Sibling\n\n[[${name} Deep]]\n\n![photo](${up}Attachments/photo.png)\n`);
+  const md = `${dir}/${name}.md`;
+  await app.vault.create(
+    md,
+    `# ${name}\n\n[sib](${encodeURI(name)}%20Sibling.md) and [Grace](${up}People/Grace%20Hopper.md) and ![photo](${up}Attachments/photo.png)\n`
+  );
+  await sleep(1500);
+  return { dir, md };
+};
+
+const entriesOf = async (path) => {
+  const leaf = await openFile(path);
+  return { leaf, entries: leaf.view.listArchiveEntries().map((e) => e.path).filter((p) => !p.endsWith('/')).sort() };
+};
+
+await check('Linked notes "Notes it links to": a project archive opening on the note, one copy of the shared photo', async () => {
+  const { dir, md } = await makeHub('Hub');
+  await openFile(md);
+  await runExport({ notes: 'direct' });
+  const mdz = await waitFor(() => file(`${dir}/Hub.mdz`), 8000);
+  const { leaf, entries } = await entriesOf(mdz.path);
+  const text = leaf.view.editor.getValue();
+  const sib = await plugin.links.resolve({ archive: mdz.path, path: 'Hub.md' }, 'Hub%20Sibling.md');
+  const grace = await plugin.links.resolve({ archive: mdz.path, path: 'Hub.md' }, 'notes/People/Grace%20Hopper.md');
+  const want = ['Hub Sibling.md', 'Hub.md', 'images/photo.png', 'manifest.json', 'notes/People/Grace Hopper.md'];
+  return {
+    ok: entries.join('|') === want.join('|') && leaf.view.getCurrentDocument() === 'Hub.md' && sib.kind === 'internal' && grace.kind === 'internal' &&
+      text.includes('[sib](Hub%20Sibling.md)') && text.includes('[Grace](notes/People/Grace%20Hopper.md)'),
+    detail: { entries, doc: leaf.view.getCurrentDocument(), text, sib, grace },
+  };
+});
+
+await check('Linked notes "Everything": follows links to the end; the sibling\'s links point inside', async () => {
+  const { dir, md } = await makeHub('Deep Hub');
+  await openFile(md);
+  await runExport({ notes: 'all' });
+  const mdz = await waitFor(() => file(`${dir}/Deep Hub.mdz`), 8000);
+  const { entries } = await entriesOf(mdz.path);
+  const bytes = new Uint8Array(await app.vault.adapter.readBinary(mdz.path));
+  return {
+    ok: entries.includes('Deep Hub Deep.md') && entries.includes('Deep Hub Sibling.md') && entries.filter((p) => p.startsWith('images/')).length === 1,
+    detail: { entries, size: bytes.length },
+  };
 });
 
 plugin.settings.export = savedChoices;
