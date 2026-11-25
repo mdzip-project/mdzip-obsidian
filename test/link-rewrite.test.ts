@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findLinkSpans, linkedEntries, relativePath, resolveRef, rewriteLinks } from '../src/link-rewrite.ts';
+import { findLinkSpans, linkedEntries, rebaseIntoArchive, relativePath, resolveRef, rewriteLinks } from '../src/link-rewrite.ts';
 
 const files = ['index.md', 'docs/guide.md', 'docs/setup.md', 'images/logo.png', 'docs/images/shot.png', 'My Notes.md'];
 
@@ -113,4 +113,42 @@ test('linked entries and relative paths', () => {
   ]);
   assert.equal(relativePath('docs/a', 'docs/b/x.md'), '../b/x.md');
   assert.equal(relativePath('', 'x.md'), 'x.md');
+});
+
+// ---- rebaseIntoArchive: a note's text moving into an archive next to it ----
+
+const vault = ['People/Ada Lovelace.md', 'People/Grace Hopper.md', 'Archives/Field Guide.mdz', 'Notes/Ideas.md', 'img/a b.png'];
+const lookup = {
+  exists: (p: string) => vault.includes(p),
+  // Obsidian-style: an exact vault path, then the shortest name (with or without .md).
+  find: (link: string) =>
+    vault.find((f) => f === link || f === `${link}.md`) ??
+    vault.find((f) => f.endsWith(`/${link}`) || f.endsWith(`/${link}.md`)) ??
+    null,
+};
+const rebase = (md: string, skip?: Set<string>) => rebaseIntoArchive(md, 'People', lookup, skip);
+
+test('rebase: a relative link gets one more ../, as written', () => {
+  assert.equal(
+    rebase('The [Field Guide](../Archives/Field%20Guide.mdz) mentions her.'),
+    'The [Field Guide](../../Archives/Field%20Guide.mdz) mentions her.'
+  );
+  assert.equal(rebase('[Grace](Grace%20Hopper.md#early-life)'), '[Grace](../Grace%20Hopper.md#early-life)');
+  assert.equal(rebase('[guide](../Archives/Field%20Guide.mdz/docs/history.md)'), '[guide](../../Archives/Field%20Guide.mdz/docs/history.md)');
+});
+
+test('rebase: links found by vault path or name are written out relative', () => {
+  assert.equal(rebase('[ideas](Notes/Ideas.md)'), '[ideas](../../Notes/Ideas.md)');
+  assert.equal(rebase('[ideas](Ideas)'), '[ideas](../../Notes/Ideas.md)');
+  assert.equal(rebase('[g](Field%20Guide.mdz/docs/x.md)'), '[g](../../Archives/Field%20Guide.mdz/docs/x.md)');
+  assert.equal(rebase('![pic](<img/a b.png>)'), '![pic](<../../img/a b.png>)');
+});
+
+test('rebase: wikilinks, URLs, fragments, skipped and unresolved links stay as written', () => {
+  const md = '[[Grace Hopper]] [x](https://example.com) [top](#intro) ![i](images/p.png) [gone](Missing.md) `[c](Grace%20Hopper.md)`';
+  assert.equal(rebase(md, new Set(['images/p.png'])), md);
+});
+
+test('rebase: HTML href and src', () => {
+  assert.equal(rebase('<a href="Grace%20Hopper.md">G</a>'), '<a href="../Grace%20Hopper.md">G</a>');
 });

@@ -16,7 +16,7 @@ Everything the plugin does, in detail. For a quick tour with screenshots, see th
 | Open another document (project archives) | Click a link to it, click it in the _Archive contents_ pane, or Command Palette → _MDZip: Open document in archive_ |
 | Switch to reading view | Use the reading/editing toggle in the tab header, as for any note |
 | Convert a note to `.mdz` | Paste or drop an image into it and choose **Convert**, or Command Palette → _MDZip: Convert note to .mdz_ |
-| Export note as `.mdz` | Command Palette → _MDZip: Export note as .mdz_ |
+| Export note as `.mdz` | Right-click a note → _Export as .mdz_, or Command Palette → _MDZip: Export note as .mdz_ |
 | Extract Markdown | Command Palette → _MDZip: Extract Markdown from .mdz_ (with an `.mdz` file open) |
 
 ## Features
@@ -38,7 +38,7 @@ Everything the plugin does, in detail. For a quick tour with screenshots, see th
 - **Links panel for archive documents** — the _Archive links_ panel (the icon in an `.mdz` tab's header, or Command Palette → _MDZip: Show links for the current document_) lists what links to the open archive document (other archive documents, and notes linking to it or to the `.mdz` itself), what it links to, and links that aren't found. On a regular note it lists only the archive documents that link to it and its links into archives — the part Obsidian's own backlinks and outgoing-links panes can't see — and says so; a note with no such links shows a single "No links to or from archives" line.
 - **Convert to MDZip** — right-click a note in Files (or use the note's ⋮ menu) and choose _Convert to MDZip_; the _Convert note to .mdz_ command does the same.
 - **Turn a note into an `.mdz` when you paste an image** — pasting or dropping an image into a regular Markdown note asks whether to convert the note to `.mdz` so the image lives inside it. Converting renames `Note.md` to `Note.mdz` (links to it are updated) and copies the images the note already embeds into the archive; the vault copies are left in place. Choose _Ask each time_, _Convert the note to .mdz_ or _Save to the vault as usual_ under **Settings → MDZip**. The _Convert note to .mdz_ command does the same without an image.
-- **Export note as `.mdz`** — command to package the currently active Markdown note into a new `.mdz` file placed alongside it in the vault.
+- **Export note as `.mdz`** — right-click a note in Files (or use the note's ⋮ menu) and choose _Export as .mdz_, or run the command on the open note, to package it into a new `.mdz` file placed alongside it in the vault. It never replaces an existing file: if `Note.mdz` is taken, the export is saved as `Note 1.mdz` (then `Note 2.mdz`, …).
 - **Extract Markdown from `.mdz`** — command to pull the open document's Markdown out of an `.mdz` file and create a `.extracted.md` note in the vault.
 
 ## Limitations

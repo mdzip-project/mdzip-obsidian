@@ -163,7 +163,7 @@ function decode(s: string): string | null {
   }
 }
 
-function encodePath(path: string): string {
+export function encodePath(path: string): string {
   return path
     .split('/')
     .map((s) => (s === '..' || s === '.' ? s : encodeURIComponent(s)))
@@ -238,6 +238,93 @@ function rewriteOne(written: string, span: LinkSpan, change: DocumentMove): stri
   }
   const encoded = span.syntax === 'wiki' || span.angled ? replacement : encodePath(replacement);
   return written.replace(link, encoded + suffix);
+}
+
+/**
+ * Replace the path part of every link in the text (not URLs or `#fragment`
+ * links). `fn` gets the path as written, without its `?query` / `#fragment`,
+ * and returns the new path, or null to leave the link alone.
+ */
+export function replaceLinkPaths(markdown: string, fn: (path: string, span: LinkSpan) => string | null): string {
+  let out = '';
+  let last = 0;
+  for (const span of findLinkSpans(markdown)) {
+    const written = markdown.slice(span.start, span.end);
+    const link = written.trim();
+    if (!link || link.startsWith('#') || link.startsWith('//') || SCHEME.test(link)) continue;
+    const cut = span.syntax === 'wiki' ? link.search(/#/) : link.search(/[?#]/);
+    const pathPart = cut < 0 ? link : link.slice(0, cut);
+    const next = fn(pathPart, span);
+    if (next === null || next === pathPart) continue;
+    out += markdown.slice(last, span.start) + written.replace(pathPart, next);
+    last = span.end;
+  }
+  return last === 0 ? markdown : out + markdown.slice(last);
+}
+
+/** What a vault note's links can reach, for `rebaseIntoArchive`. */
+export interface NoteLinkLookup {
+  /** Whether a file exists at this vault path. */
+  exists(path: string): boolean;
+  /** The vault path Obsidian's own lookup (vault-absolute path or shortest name) finds for a link, or null. */
+  find(link: string): string | null;
+}
+
+const MDZ_NAME = /\.mdz$/i;
+
+/**
+ * Re-base a vault note's Markdown and HTML links for its text moving to the
+ * root of an archive saved in the note's own folder (Convert and Export).
+ * From inside an archive, `..` climbs to the folder holding the `.mdz` (spec
+ * Section 9.4), so a link that worked relative to the note needs one more
+ * `../`. Links Obsidian found by vault path or shortest name are written out
+ * as relative paths, so they work in other MDZip tools too. Wikilinks are
+ * left alone: they still resolve by name. Links that don't resolve, and
+ * paths in `skip` (entries already inside the archive, such as packed
+ * images), are left as written.
+ */
+export function rebaseIntoArchive(
+  markdown: string,
+  noteDir: string,
+  lookup: NoteLinkLookup,
+  skip: ReadonlySet<string> = new Set()
+): string {
+  const reaches = (path: string) => {
+    if (lookup.exists(path)) return true;
+    const segs = path.split('/');
+    return segs.some((s, i) => MDZ_NAME.test(s) && lookup.exists(segs.slice(0, i + 1).join('/')));
+  };
+  return replaceLinkPaths(markdown, (pathPart, span) => {
+    if (span.syntax === 'wiki' || skip.has(pathPart)) return null;
+    const plain = span.angled ? pathPart : decode(pathPart);
+    if (!plain || plain.startsWith('/') || plain.includes('\\') || skip.has(plain)) return null;
+
+    // Relative to the note: the same path, one level further up.
+    const stack = noteDir ? noteDir.split('/') : [];
+    let inside = true;
+    for (const s of plain.split('/')) {
+      if (s === '' || s === '.') continue;
+      if (s === '..') {
+        if (!stack.length) inside = false;
+        stack.pop();
+      } else stack.push(s);
+    }
+    if (inside && reaches(stack.join('/'))) return `../${pathPart}`;
+
+    // Found by Obsidian's lookup: write the path out relative to the note's folder.
+    const write = (path: string) => (span.angled ? path : encodePath(path));
+    const hit = lookup.find(plain);
+    if (hit) return write(`../${relativePath(noteDir, hit)}`);
+    const segs = plain.split('/');
+    const at = segs.findIndex((s) => MDZ_NAME.test(s));
+    if (at >= 0) {
+      const archive = lookup.find(segs.slice(0, at + 1).join('/'));
+      if (archive && MDZ_NAME.test(archive)) {
+        return write(['..', relativePath(noteDir, archive), ...segs.slice(at + 1)].join('/'));
+      }
+    }
+    return null;
+  });
 }
 
 /** The archive entries a document links to (resolved, inside the archive). */

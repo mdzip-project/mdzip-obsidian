@@ -2,6 +2,7 @@ import { App, Editor, EditorPosition, MarkdownView, Modal, Notice, Setting, TFil
 import { MdzArchiveCore, MdzPackagerCore } from '@mdzip/core-js';
 import { blockPadding, imageExtension, safeFileStem } from './images';
 import { VIEW_TYPE_MDZ } from './mdz-view';
+import { rebaseIntoArchive } from './link-rewrite';
 
 /** What to do with images pasted or dropped into a regular Markdown note. */
 export type MarkdownPasteBehavior = 'ask' | 'convert' | 'vault';
@@ -80,6 +81,16 @@ export async function convertNoteToMdz(
     images.push(...packed.images);
     if (cursorOffset !== null) cursorOffset += packed.shiftBefore(cursorOffset);
 
+    // Links to other vault files now start from inside the archive.
+    const skip = new Set(images.map((img) => img.path));
+    if (cursorOffset === null) {
+      text = rebaseNoteLinks(app, file, text, skip);
+    } else {
+      const before = rebaseNoteLinks(app, file, text.slice(0, cursorOffset), skip);
+      text = before + rebaseNoteLinks(app, file, text.slice(cursorOffset), skip);
+      cursorOffset = before.length;
+    }
+
     const result = await MdzPackagerCore.buildArchive(
       [{ path: 'index.md', text }, ...images.map((img) => ({ path: img.path, data: img.data }))],
       file.basename,
@@ -138,6 +149,25 @@ export async function convertNoteToMdz(
   } catch (err) {
     new Notice(`Converting ${file.name} failed: ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+/**
+ * A note's text re-based for the root of an archive saved next to it, so
+ * its links to other vault files still work from inside (see
+ * `rebaseIntoArchive`). `skip` holds paths that already point inside the
+ * archive.
+ */
+export function rebaseNoteLinks(app: App, file: TFile, text: string, skip?: ReadonlySet<string>): string {
+  const noteDir = file.parent && file.parent.path !== '/' ? file.parent.path : '';
+  return rebaseIntoArchive(
+    text,
+    noteDir,
+    {
+      exists: (path) => app.vault.getAbstractFileByPath(path) instanceof TFile,
+      find: (link) => app.metadataCache.getFirstLinkpathDest(link, file.path)?.path ?? null,
+    },
+    skip
+  );
 }
 
 /**
@@ -296,7 +326,7 @@ export class ConvertNoteModal extends Modal {
 }
 
 /** `folder/name.ext`, or `folder/name 1.ext`, `name 2.ext`, … if that's taken. */
-function availablePath(app: App, folder: string, name: string, ext: string): string {
+export function availablePath(app: App, folder: string, name: string, ext: string): string {
   const prefix = folder && folder !== '/' ? `${folder}/` : '';
   let path = `${prefix}${name}.${ext}`;
   for (let n = 1; app.vault.getAbstractFileByPath(path); n++) path = `${prefix}${name} ${n}.${ext}`;

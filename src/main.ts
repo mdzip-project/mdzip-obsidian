@@ -24,7 +24,7 @@ import { MdzContentsView, VIEW_TYPE_MDZ_CONTENTS } from './contents-view';
 import { addSupportFile, type SupportFileKind } from './support-files';
 import { archiveActions, type ArchiveActions } from './archive-actions';
 import { imageMarkup } from './image-insert-modal';
-import { ConvertNoteModal, convertNoteToMdz, InsertTarget, pasteIntoVault } from './convert';
+import { availablePath, ConvertNoteModal, convertNoteToMdz, InsertTarget, pasteIntoVault, rebaseNoteLinks } from './convert';
 import { dropPosition, imageFiles, readNow } from './images';
 import { watchArchiveRenames } from './archive-rename';
 import { attachmentFolder, describeFolder } from './attachment-folder';
@@ -120,7 +120,7 @@ export default class MdzPlugin extends Plugin {
     }
 
     // File menu (right-click in Files, and a tab's "More options"): archive
-    // actions for .mdz files, and Convert to MDZip for notes.
+    // actions for .mdz files, and Convert to MDZip and Export as .mdz for notes.
     this.registerEvent(
       this.app.workspace.on('file-menu', (menu, file) => {
         if (!(file instanceof TFile)) return;
@@ -149,6 +149,13 @@ export default class MdzPlugin extends Plugin {
               .setTitle('Convert to MDZip')
               .setIcon('package')
               .onClick(() => void this.convertFile(file))
+          );
+          menu.addItem((item) =>
+            item
+              .setSection('action')
+              .setTitle('Export as .mdz')
+              .setIcon('package-open')
+              .onClick(() => void this.exportNoteAsMdz(file))
           );
         }
       })
@@ -661,14 +668,15 @@ export default class MdzPlugin extends Plugin {
   // ---- Commands ----
 
   /**
-   * Pack the content of a Markdown note into a new (or overwritten) .mdz
-   * archive placed in the same vault folder.
+   * Pack the content of a Markdown note into a new .mdz archive placed in
+   * the same vault folder. Never overwrites: if `Note.mdz` is taken, the
+   * export goes to `Note 1.mdz`, `Note 2.mdz`, …
    */
   private async exportNoteAsMdz(file: TFile): Promise<void> {
     try {
-      const content = await this.app.vault.read(file);
+      const content = rebaseNoteLinks(this.app, file, await this.app.vault.read(file));
       const archiveName = file.basename;
-      const mdzPath = file.path.replace(/\.md$/i, '.mdz');
+      const mdzPath = availablePath(this.app, file.parent?.path ?? '', file.basename, 'mdz');
 
       const result = await MdzPackagerCore.buildArchive(
         [{ path: 'index.md', text: content }],
@@ -684,15 +692,8 @@ export default class MdzPlugin extends Plugin {
       );
 
       const arrayBuffer = await result.blob.arrayBuffer();
-      const existing = this.app.vault.getAbstractFileByPath(mdzPath);
-
-      if (existing instanceof TFile) {
-        await this.app.vault.modifyBinary(existing, arrayBuffer);
-        new Notice(`MDZip updated: ${mdzPath}`);
-      } else {
-        await this.app.vault.createBinary(mdzPath, arrayBuffer);
-        new Notice(`MDZip created: ${mdzPath}`);
-      }
+      await this.app.vault.createBinary(mdzPath, arrayBuffer);
+      new Notice(`MDZip created: ${mdzPath}`);
     } catch (err) {
       new Notice(
         `Export failed: ${err instanceof Error ? err.message : String(err)}`
