@@ -10,20 +10,27 @@ const setField = (el, value) => {
   el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
 };
 
+/** The dropdown in the dialog's setting called `name`. */
+const selectIn = (dialog, name) =>
+  [...dialog.querySelectorAll('.setting-item')]
+    .find((el) => el.querySelector('.setting-item-name')?.textContent === name)
+    ?.querySelector('select:not(.is-measuring)');
+
 /**
  * Run the Export command on the open note and answer its dialog. `to` is
  * 'vault' or a folder on disk; `format` 'mdz' or 'zip'; `name` the file name.
  */
-const runExport = async ({ to = 'vault', format = 'mdz', name, notes = 'none' } = {}) => {
+const runExport = async ({ to = 'vault', format = 'mdz', name, notes = 'none', type } = {}) => {
   app.commands.executeCommandById('mdzip:export-note-as-mdz');
   const dialog = await waitFor(() => (/^Export /.test(lastModal()?.querySelector('.modal-title')?.textContent ?? '') ? lastModal() : null), 3000);
   const texts = dialog.querySelectorAll('input[type=text]');
-  const selects = dialog.querySelectorAll('select:not(.is-measuring)');
   if (name) setField(texts[0], name);
-  setField(selects[0], format);
-  setField(selects[1], notes);
-  if (selects[2]) {
-    setField(selects[2], to === 'vault' ? 'vault' : 'folder');
+  setField(selectIn(dialog, 'Format'), format);
+  setField(selectIn(dialog, 'Linked notes'), notes);
+  if (type) setField(selectIn(dialog, 'Archive type'), type);
+  const saveTo = selectIn(dialog, 'Save to');
+  if (saveTo) {
+    setField(saveTo, to === 'vault' ? 'vault' : 'folder');
     if (to !== 'vault') setField(texts[1], to);
   }
   clickButton(dialog, 'Export');
@@ -179,10 +186,10 @@ await check('The dialog remembers the last format and destination', async () => 
   const after = { ...plugin.settings.export };
   app.commands.executeCommandById('mdzip:export-note-as-mdz');
   const dialog = await waitFor(() => lastModal(), 3000);
-  const shown = [...dialog.querySelectorAll('select:not(.is-measuring)')].map((s) => s.value);
+  const shown = { format: selectIn(dialog, 'Format')?.value, saveTo: selectIn(dialog, 'Save to')?.value };
   dialog.querySelector('.modal-header-button, .modal-close-button')?.click();
   await sleep(300);
-  return { ok: after.format === 'zip' && after.destination === 'vault' && shown[0] === 'zip' && shown[2] === 'vault', detail: { remembered, after, shown } };
+  return { ok: after.format === 'zip' && after.destination === 'vault' && shown.format === 'zip' && shown.saveTo === 'vault', detail: { remembered, after, shown } };
 });
 
 /** A hub note linking to a sibling (which links on to a deeper note and embeds a photo) and to a note elsewhere. */
@@ -236,6 +243,55 @@ await check('Linked notes "Everything": follows links to the end; the sibling\'s
   return {
     ok: entries.includes('Deep Hub Deep.md') && entries.includes('Deep Hub Sibling.md') && entries.filter((p) => p.startsWith('images/')).length === 1,
     detail: { entries, size: bytes.length },
+  };
+});
+
+/** The manifest of an archive in the vault. */
+const manifestOf = async (path) => {
+  const leaf = await openFile(path);
+  return JSON.parse(await leaf.view.readArchiveText('manifest.json'));
+};
+
+/** What the open dialog's Archive type row shows for the open note with these linked notes. */
+const suggestedType = async (notes) => {
+  app.commands.executeCommandById('mdzip:export-note-as-mdz');
+  const dialog = await waitFor(() => lastModal(), 3000);
+  setField(selectIn(dialog, 'Linked notes'), notes);
+  const select = selectIn(dialog, 'Archive type');
+  const row = select.closest('.setting-item');
+  const shown = { value: select.value, visible: row.style.display !== 'none', desc: row.querySelector('.setting-item-description')?.textContent };
+  dialog.querySelector('.modal-header-button, .modal-close-button')?.click();
+  await sleep(300);
+  return shown;
+};
+
+await check('Archive type: notes it only links to suggest a project; no type for a single note', async () => {
+  const { md } = await makeHub('Type Hub');
+  await openFile(md);
+  const linked = await suggestedType('direct');
+  const single = await suggestedType('none');
+  return { ok: linked.value === 'project' && linked.visible && /Which to choose/.test(linked.desc) && !single.visible, detail: { linked, single } };
+});
+
+await check('Archive type: embedded notes suggest a document; choosing Project by hand wins', async () => {
+  const dir = await scratch();
+  await app.vault.create(`${dir}/Part One.md`, '# Part one\n');
+  await app.vault.create(`${dir}/Part Two.md`, '# Part two\n');
+  const md = `${dir}/Book.md`;
+  await app.vault.create(md, '# Book\n\n![[Part One]]\n\n![[Part Two]]\n');
+  await sleep(1500);
+  await openFile(md);
+  const shown = await suggestedType('direct');
+  await runExport({ notes: 'direct', name: 'Book as document' });
+  await runExport({ notes: 'direct', name: 'Book as project', type: 'project' });
+  const doc = await waitFor(() => file(`${dir}/Book as document.mdz`), 8000);
+  const proj = await waitFor(() => file(`${dir}/Book as project.mdz`), 8000);
+  const docManifest = await manifestOf(doc.path);
+  const projManifest = await manifestOf(proj.path);
+  return {
+    ok: shown.value === 'document' && /embedded/.test(shown.desc) &&
+      (docManifest?.mode ?? 'document') === 'document' && docManifest?.entryPoint === 'Book.md' && projManifest?.mode === 'project',
+    detail: { shown, docManifest, projManifest },
   };
 });
 

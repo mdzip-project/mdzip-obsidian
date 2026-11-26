@@ -13,6 +13,14 @@ export type ExportFormat = 'mdz' | 'zip';
 export type ExportDestination = 'vault' | 'folder';
 /** Which linked notes go in too: none, the ones the note links to, or everything reachable from it. */
 export type LinkedNotes = 'none' | 'direct' | 'all';
+/**
+ * `document`: one publication opening on the note; the other notes are its
+ * parts. `project`: notes that each stand on their own (spec Section 5.7).
+ */
+export type ArchiveMode = 'document' | 'project';
+
+/** Where the dialog's "Which to choose?" goes: mdzip.org's explanation of the two archive types (a share link, stable across site changes). */
+export const ARCHIVE_TYPE_HELP = 'https://mdzip.org/modes';
 
 /** The export dialog's choices, remembered in the plugin settings. */
 export interface ExportChoices {
@@ -34,6 +42,7 @@ interface Built {
   notes: number;
   images: number;
   attachments: number;
+  project: boolean;
 }
 
 /**
@@ -64,6 +73,26 @@ export function collectNotes(app: App, file: TFile, depth: LinkedNotes): TFile[]
   return out;
 }
 
+/**
+ * The archive type an export of `notes` (the note first) suggests. One note
+ * is a document. So are notes that are all embedded in the others (`![[Part]]`):
+ * they're parts of one piece. Notes that are only linked stand on their own,
+ * so that's a project.
+ */
+export function suggestMode(app: App, notes: TFile[]): { mode: ArchiveMode; why: string } {
+  if (notes.length < 2) return { mode: 'document', why: 'one note' };
+  const embedded = new Set<string>();
+  for (const note of notes) {
+    for (const ref of app.metadataCache.getFileCache(note)?.embeds ?? []) {
+      const dest = app.metadataCache.getFirstLinkpathDest(getLinkpath(ref.link), note.path);
+      if (dest) embedded.add(dest.path);
+    }
+  }
+  return notes.slice(1).every((n) => embedded.has(n.path))
+    ? { mode: 'document', why: 'the other notes are embedded in it' }
+    : { mode: 'project', why: 'it links to notes that stand on their own' };
+}
+
 /** Linked files that stay links rather than being copied into an export. */
 const NOT_ATTACHMENTS = new Set(['md', 'markdown', 'mdz', 'canvas', 'base']);
 
@@ -78,20 +107,27 @@ function attachmentFolder(ext: string): string {
 
 /**
  * Build the archive for a note. One note: a document archive with the note
- * as `index.md`. With linked notes: a project archive opening on the note,
- * the others at their paths from its folder (or under `notes/` when they're
+ * as `index.md`. With linked notes: an archive of type `mode` (suggested by
+ * default) opening on the note, the others at their paths from its folder (or under `notes/` when they're
  * elsewhere in the vault). Images and attachments are copied in once each,
  * and every note's links are rewritten for its place in the archive.
  */
-export async function buildNoteExport(app: App, file: TFile, title: string, depth: LinkedNotes = 'none'): Promise<Built> {
+export async function buildNoteExport(
+  app: App,
+  file: TFile,
+  title: string,
+  depth: LinkedNotes = 'none',
+  mode?: ArchiveMode
+): Promise<Built> {
   const notes = collectNotes(app, file, depth);
   const archiveDir = noteDirOf(file);
-  const project = notes.length > 1;
+  const several = notes.length > 1;
+  const project = several && (mode ?? suggestMode(app, notes).mode) === 'project';
 
   const notePaths = new Map<string, string>();
   for (const note of notes) {
     let path: string;
-    if (note === file) path = project ? file.name : 'index.md';
+    if (note === file) path = several ? file.name : 'index.md';
     else if (archiveDir && !note.path.startsWith(`${archiveDir}/`)) path = `notes/${note.path}`;
     else path = archiveDir ? note.path.slice(archiveDir.length + 1) : note.path;
     notePaths.set(note.path, path);
@@ -164,7 +200,7 @@ export async function buildNoteExport(app: App, file: TFile, title: string, dept
     entryPoint: notePaths.get(file.path)!,
     title,
   });
-  return { bytes: await result.blob.arrayBuffer(), notes: notes.length, images: images.length, attachments };
+  return { bytes: await result.blob.arrayBuffer(), notes: notes.length, images: images.length, attachments, project };
 }
 
 // ---- Files outside the vault (desktop only) ----
@@ -244,9 +280,15 @@ const BAD_NAME = /[\\/:*?"<>|\u0000-\u001f]/;
  * Export `file` with the given name and choices: build it, save it without
  * overwriting anything, and say where it went.
  */
-export async function exportNote(app: App, file: TFile, name: string, choices: ExportChoices): Promise<string | null> {
+export async function exportNote(
+  app: App,
+  file: TFile,
+  name: string,
+  choices: ExportChoices,
+  mode?: ArchiveMode
+): Promise<string | null> {
   try {
-    const built = await buildNoteExport(app, file, name, choices.notes);
+    const built = await buildNoteExport(app, file, name, choices.notes, mode);
     const ext = choices.format;
     let saved: string;
     let onDisk = false;
@@ -263,7 +305,7 @@ export async function exportNote(app: App, file: TFile, name: string, choices: E
 
     const counts = [plural(built.notes - 1, 'linked note'), plural(built.images, 'image'), plural(built.attachments, 'attachment')].filter(Boolean);
     const fragment = createFragment((f) => {
-      f.appendText(`Exported ${saved}` + (counts.length ? ` with ${listOf(counts)}` : '') + '.');
+      f.appendText(`Exported ${saved}` + (counts.length ? ` with ${listOf(counts)}` : '') + (built.project ? ', as a project' : '') + '.');
       if (!onDisk && ext === 'zip') f.appendText(" Obsidian doesn't list .zip files; find it in the vault's folder.");
       if (onDisk) {
         f.createEl('br');
@@ -346,14 +388,38 @@ export class ExportModal extends Modal {
       );
 
     const notesSetting = new Setting(contentEl).setName('Linked notes');
+    // The archive type follows the suggestion until it's picked by hand. It
+    // isn't remembered: what fits depends on the note.
+    const typeSetting = new Setting(contentEl).setName('Archive type');
+    let picked: ArchiveMode | null = null;
+    let mode: ArchiveMode = 'document';
+    let typeDropdown: { setValue(v: string): unknown } | undefined;
+    const describeType = (suggested: { mode: ArchiveMode; why: string }) => {
+      typeSetting.descEl.empty();
+      typeSetting.descEl.appendText(
+        mode === 'document'
+          ? 'One document that opens on this note, with the other notes as its parts, like chapters. '
+          : 'A set of notes that each stand on their own, opening on this note. '
+      );
+      typeSetting.descEl.appendText(
+        mode === suggested.mode ? `Suggested, since ${suggested.why}. ` : `Suggested: ${suggested.mode}, since ${suggested.why}. `
+      );
+      typeSetting.descEl.createEl('a', { text: 'Which to choose?', href: ARCHIVE_TYPE_HELP });
+    };
     const describeNotes = () => {
-      const n = collectNotes(this.app, this.file, c.notes).length - 1;
+      const notes = collectNotes(this.app, this.file, c.notes);
+      const n = notes.length - 1;
+      const suggested = suggestMode(this.app, notes);
+      mode = picked ?? suggested.mode;
+      typeDropdown?.setValue(mode);
+      typeSetting.settingEl.toggle(n > 0);
+      describeType(suggested);
       const more = n >= MAX_NOTES - 1 ? ' (the most one export takes)' : '';
       notesSetting.setDesc(
         c.notes === 'none'
           ? 'Just this note. Links to other notes stay links to your vault.'
           : n
-            ? `Adds ${plural(n, 'note')}${more}, with their images and attachments, as one project archive.`
+            ? `Adds ${plural(n, 'note')}${more}, with their images and attachments.`
             : "This note doesn't link to any other notes."
       );
     };
@@ -366,6 +432,15 @@ export class ExportModal extends Modal {
           describeNotes();
         })
     );
+    // Keep the type row under "Linked notes".
+    contentEl.appendChild(typeSetting.settingEl);
+    typeSetting.addDropdown((d) => {
+      typeDropdown = d;
+      d.addOptions({ document: 'Document', project: 'Project' }).onChange((v) => {
+        picked = v as ArchiveMode;
+        describeNotes();
+      });
+    });
     describeNotes();
 
     if (outside) {
@@ -409,7 +484,7 @@ export class ExportModal extends Modal {
     const run = async () => {
       if (!checkName()) return;
       exportButton?.setDisabled(true);
-      const saved = await exportNote(this.app, this.file, name.trim(), c);
+      const saved = await exportNote(this.app, this.file, name.trim(), c, mode);
       this.onDone(c, saved);
       if (saved) this.close();
       else exportButton?.setDisabled(false);
