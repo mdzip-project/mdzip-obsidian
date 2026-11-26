@@ -143,6 +143,7 @@ export async function buildNoteExport(app: App, file: TFile, title: string, dept
       lookup: vaultLookup(app, note),
       place: (vaultPath) => notePaths.get(vaultPath) ?? placeAttachment(vaultPath),
       rootPaths: new Set(imagePaths.values()),
+      wikiToMarkdown: true,
     });
     entries.push({ path: docPath, text });
   }

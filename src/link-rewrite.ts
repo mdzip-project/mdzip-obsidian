@@ -317,14 +317,35 @@ export interface ArchivePlacement {
  * archive (links into other archives keep their path inside them). Wikilinks
  * to files left outside stay as written, since they resolve by name. URLs,
  * `#fragment` links and links that don't resolve are left alone.
+ *
+ * With `wikiToMarkdown`, a wikilink or embed whose target is copied in
+ * becomes a standard Markdown link (spec Section 9.3), since other MDZip
+ * tools needn't read wikilinks (Section 9.7): `[[Note#Part|text]]` →
+ * `[text](Note.md#part)`, `![[clip.mp3]]` → `![clip](audio/clip.mp3)`, and a
+ * note embed `![[Note]]` → a link to it.
  */
-export function rewriteForArchive(markdown: string, at: ArchivePlacement): string {
+export function rewriteForArchive(markdown: string, at: ArchivePlacement & { wikiToMarkdown?: boolean }): string {
   const docDir = dirOf(at.docPath);
-  return replaceLinkPaths(markdown, (pathPart, span) => {
+  const edits: { start: number; end: number; text: string }[] = [];
+  for (const span of findLinkSpans(markdown)) {
+    const written = markdown.slice(span.start, span.end);
+    const link = written.trim();
+    if (!link || link.startsWith('#') || link.startsWith('//') || SCHEME.test(link)) continue;
+    const cut = span.syntax === 'wiki' ? link.search(/#/) : link.search(/[?#]/);
+    const pathPart = (cut < 0 ? link : link.slice(0, cut)).replace(span.syntax === 'wiki' ? /\\$/ : /$^/, '');
+    const fragment = cut < 0 ? '' : link.slice(cut);
     const raw = span.syntax === 'wiki' || span.angled;
-    if (at.rootPaths?.has(pathPart)) return relativePath(docDir, pathPart);
+    const write = (path: string) => (raw ? path : encodePath(path));
+    const replacePath = (next: string) => {
+      if (next !== pathPart) edits.push({ start: span.start, end: span.end, text: written.replace(pathPart, next) });
+    };
+
+    if (at.rootPaths?.has(pathPart)) {
+      replacePath(relativePath(docDir, pathPart));
+      continue;
+    }
     const plain = raw ? (decode(pathPart) ?? pathPart) : decode(pathPart);
-    if (!plain || at.rootPaths?.has(plain)) return null;
+    if (!plain || at.rootPaths?.has(plain)) continue;
 
     let target = noteLinkTarget(plain, at.noteDir, at.lookup);
     let rest: string[] = [];
@@ -333,17 +354,74 @@ export function rewriteForArchive(markdown: string, at: ArchivePlacement): strin
       const segs = plain.split('/');
       const i = segs.findIndex((s) => MDZ_NAME.test(s));
       const archive = i >= 0 ? noteLinkTarget(segs.slice(0, i + 1).join('/'), at.noteDir, at.lookup) : null;
-      if (!archive || !MDZ_NAME.test(archive)) return null;
+      if (!archive || !MDZ_NAME.test(archive)) continue;
       target = archive;
       rest = segs.slice(i + 1);
     }
-    const write = (path: string) => (raw ? path : encodePath(path));
 
     const inside = rest.length ? null : at.place(target);
-    if (inside) return write(relativePath(docDir, inside));
-    if (span.syntax === 'wiki') return null;
-    return write(['../'.repeat(depthOf(at.docPath) + 1) + relativePath(at.archiveDir, target), ...rest].join('/'));
-  });
+    if (inside) {
+      const rel = relativePath(docDir, inside);
+      if (span.syntax === 'wiki' && at.wikiToMarkdown) {
+        const whole = wholeWikilink(markdown, span);
+        if (whole) {
+          edits.push({ start: whole.start, end: whole.end, text: wikiAsMarkdown(whole, plain, fragment, inside, rel) });
+          continue;
+        }
+      }
+      replacePath(write(rel));
+      continue;
+    }
+    if (span.syntax === 'wiki') continue;
+    replacePath(write(['../'.repeat(depthOf(at.docPath) + 1) + relativePath(at.archiveDir, target), ...rest].join('/')));
+  }
+  let out = '';
+  let last = 0;
+  for (const e of edits) {
+    out += markdown.slice(last, e.start) + e.text;
+    last = e.end;
+  }
+  return last === 0 ? markdown : out + markdown.slice(last);
+}
+
+/** The whole `[[...]]` / `![[...]]` around a wikilink target, with its alias (`\|` in tables too). */
+function wholeWikilink(markdown: string, span: LinkSpan): { start: number; end: number; embed: boolean; alias: string } | null {
+  const open = span.start - 2;
+  if (markdown.slice(open, span.start) !== '[[') return null;
+  const close = markdown.indexOf(']]', span.end);
+  if (close < 0) return null;
+  const embed = markdown[open - 1] === '!';
+  const between = markdown.slice(span.end, close);
+  const bar = between.indexOf('|');
+  const alias = bar < 0 ? '' : between.slice(bar + 1).trim();
+  return { start: embed ? open - 1 : open, end: close + 2, embed, alias };
+}
+
+/** A wikilink to `inside` (archive path, written as `rel` from the note) as a Markdown link. */
+function wikiAsMarkdown(
+  whole: { embed: boolean; alias: string },
+  plain: string,
+  fragment: string,
+  inside: string,
+  rel: string
+): string {
+  const isNote = MARKDOWN.test(inside);
+  const name = (plain.split('/').pop() ?? plain).replace(MARKDOWN, '');
+  const heading = fragment.startsWith('#^') ? '' : fragment.slice(1).split('#').filter(Boolean).pop() ?? '';
+  // Image size aliases (`|120`, `|120x80`) aren't text.
+  const alias = /^\d+(x\d+)?$/.test(whole.alias) ? '' : whole.alias;
+  const text = (alias || (heading ? `${name} > ${heading}` : name)).replace(/([[\]\\])/g, '\\$1');
+  const dest = encodePath(rel) + (isNote && heading ? `#${headingSlug(heading)}` : '');
+  return `${whole.embed && !isNote ? '!' : ''}[${text}](${dest})`;
+}
+
+/** A heading's anchor, the way most Markdown renderers make it: lowercase, punctuation dropped, spaces to hyphens. */
+function headingSlug(heading: string): string {
+  return heading
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .replace(/\s/g, '-');
 }
 
 /**

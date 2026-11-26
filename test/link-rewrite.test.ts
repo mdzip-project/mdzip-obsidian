@@ -214,3 +214,37 @@ test('rewriteForArchive in a subfolder: paths are relative to the note, outside 
     '[report](../../pdf/Report%20Q1.pdf) ![pic](../../images/x.png) [Ada](../../../Ada%20Lovelace.md)'
   );
 });
+
+test('rewriteForArchive with wikiToMarkdown: wikilinks to copied files become Markdown links', () => {
+  const md = [
+    'Related: [[Ideas]], [[Ideas#Next Steps|the plan]] and [[Ideas#^block1]].',
+    'Report: [[Report Q1.pdf|Q1]] ![[clip.mp3]] ![[Ideas]]',
+    '| a | [[Ideas\|in a table]] |',
+    'Outside: [[Ada Lovelace]] stays, `[[Ideas]]` in code stays.',
+  ].join('\n');
+  assert.equal(
+    rewriteForArchive(md, { ...at('Trip.md'), wikiToMarkdown: true }),
+    [
+      'Related: [Ideas](notes/Notes/Ideas.md), [the plan](notes/Notes/Ideas.md#next-steps) and [Ideas](notes/Notes/Ideas.md).',
+      'Report: [Q1](pdf/Report%20Q1.pdf) ![clip.mp3](audio/clip.mp3) [Ideas](notes/Notes/Ideas.md)',
+      '| a | [in a table](notes/Notes/Ideas.md) |',
+      'Outside: [[Ada Lovelace]] stays, `[[Ideas]]` in code stays.',
+    ].join('\n')
+  );
+});
+
+test('rewriteForArchive with wikiToMarkdown: paths are relative to the note, headings become anchors', () => {
+  const lookup3 = {
+    exists: (p: string) => ['A/Trip plan.md', 'B/Other.md'].includes(p),
+    find: (l: string) => (l === 'Trip plan' ? 'A/Trip plan.md' : l === 'Other' ? 'B/Other.md' : null),
+  };
+  const out = rewriteForArchive('[[Other]], [[Trip plan#Day 2: Rome|back to the plan]]', {
+    noteDir: 'B',
+    docPath: 'notes/B/Other.md',
+    archiveDir: 'A',
+    lookup: lookup3,
+    place: (p: string) => ({ 'A/Trip plan.md': 'Trip plan.md', 'B/Other.md': 'notes/B/Other.md' })[p] ?? null,
+    wikiToMarkdown: true,
+  });
+  assert.equal(out, '[Other](Other.md), [back to the plan](../../Trip%20plan.md#day-2-rome)');
+});

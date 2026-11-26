@@ -127,8 +127,8 @@ await check('Export copies linked attachments (PDF, audio) into type folders; no
   return {
     ok:
       entries.includes('pdf/Report-Q1.pdf') && entries.includes('audio/clip.mp3') && entries.length === 4 &&
-      text.includes('[report](pdf/Report-Q1.pdf)') && text.includes('[[pdf/Report-Q1.pdf|again]]') &&
-      text.includes('![[audio/clip.mp3]]') && text.includes('[sib](../Sibling.md)'),
+      text.includes('[report](pdf/Report-Q1.pdf)') && text.includes('[again](pdf/Report-Q1.pdf)') &&
+      text.includes('![clip.mp3](audio/clip.mp3)') && text.includes('[sib](../Sibling.md)'),
     detail: { entries, text },
   };
 });
@@ -194,7 +194,8 @@ const makeHub = async (name) => {
   const md = `${dir}/${name}.md`;
   await app.vault.create(
     md,
-    `# ${name}\n\n[sib](${encodeURI(name)}%20Sibling.md) and [Grace](${up}People/Grace%20Hopper.md) and ![photo](${up}Attachments/photo.png)\n`
+    `# ${name}\n\n[sib](${encodeURI(name)}%20Sibling.md) and [Grace](${up}People/Grace%20Hopper.md) and ![photo](${up}Attachments/photo.png)\n\n` +
+      `Wikilinks: [[${name} Sibling|the sibling]], [[Grace Hopper]] and [[Ada Lovelace]].\n`
   );
   await sleep(1500);
   return { dir, md };
@@ -214,10 +215,13 @@ await check('Linked notes "Notes it links to": a project archive opening on the 
   const text = leaf.view.editor.getValue();
   const sib = await plugin.links.resolve({ archive: mdz.path, path: 'Hub.md' }, 'Hub%20Sibling.md');
   const grace = await plugin.links.resolve({ archive: mdz.path, path: 'Hub.md' }, 'notes/People/Grace%20Hopper.md');
-  const want = ['Hub Sibling.md', 'Hub.md', 'images/photo.png', 'manifest.json', 'notes/People/Grace Hopper.md'];
+  const want = ['Hub Sibling.md', 'Hub.md', 'images/photo.png', 'manifest.json', 'notes/People/Ada Lovelace.md', 'notes/People/Grace Hopper.md'];
   return {
     ok: entries.join('|') === want.join('|') && leaf.view.getCurrentDocument() === 'Hub.md' && sib.kind === 'internal' && grace.kind === 'internal' &&
-      text.includes('[sib](Hub%20Sibling.md)') && text.includes('[Grace](notes/People/Grace%20Hopper.md)'),
+      text.includes('[sib](Hub%20Sibling.md)') && text.includes('[Grace](notes/People/Grace%20Hopper.md)') &&
+      // Wikilinks to notes in the archive become Markdown links (other MDZip tools needn't read wikilinks).
+      text.includes('[the sibling](Hub%20Sibling.md)') && text.includes('[Grace Hopper](notes/People/Grace%20Hopper.md)') &&
+      text.includes('[Ada Lovelace](notes/People/Ada%20Lovelace.md)') && !text.includes('[['),
     detail: { entries, doc: leaf.view.getCurrentDocument(), text, sib, grace },
   };
 });
