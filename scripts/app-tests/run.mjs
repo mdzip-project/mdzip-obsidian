@@ -133,6 +133,10 @@ if (!where.marker) {
   throw new Error(`Refusing to run: the open vault (${where.base}) isn't a test vault (no .mdzip-test-vault).`);
 }
 console.log(`Vault: ${where.base}`);
+// Claim the vault for this run: test code left running from an earlier,
+// stopped run sees a different id and stops (lib.js, superseded()).
+const runId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+await evaluate(`window.__mdzAppTestRun = ${JSON.stringify(runId)}; return true;`);
 // Load the freshly built plugin.
 await evaluate(`await app.plugins.disablePlugin('mdzip'); await app.plugins.enablePlugin('mdzip'); await new Promise((r) => setTimeout(r, 2500)); return true;`);
 
@@ -149,7 +153,7 @@ for (const suite of suites) {
     if (!r.ok || process.env.VERBOSE) console.log(`       ${JSON.stringify(r.detail)?.slice(0, 1500)}`);
   };
   try {
-    const run = evaluate(`${lib}\ntry {\n${body}\n} finally { await cleanup(); }\nreturn results;`);
+    const run = evaluate(`const RUN_ID = ${JSON.stringify(runId)};\n${lib}\ntry {\n${body}\n} finally { await cleanup(); }\nreturn results;`);
     let timer;
     const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error('suite timed out after 5 minutes')), 300000)));
     try {

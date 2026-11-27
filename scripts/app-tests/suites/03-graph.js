@@ -6,15 +6,34 @@ await leaf.setViewState({ type: 'graph', active: true });
 await sleep(1500);
 const engine = leaf.view.dataEngine;
 const original = engine.getOptions();
+/**
+ * Apply graph options and read the nodes once the graph has settled: the
+ * search runs in the background, so wait until the drawn nodes stop changing
+ * (at least 1.5s, at most 10s) rather than for a fixed time.
+ */
 const show = async (options) => {
   engine.setOptions({ ...engine.getOptions(), ...options });
   engine.updateSearch();
-  await sleep(2500);
+  const snapshot = () => JSON.stringify(leaf.view.renderer.nodes.map((n) => [n.id, n.color?.rgb ?? null]));
+  const t0 = Date.now();
+  let last = snapshot();
+  let steadySince = Date.now();
+  while (Date.now() - t0 < 10000) {
+    await sleep(250);
+    const now = snapshot();
+    if (now !== last) {
+      last = now;
+      steadySince = Date.now();
+    } else if (Date.now() - t0 >= 1500 && Date.now() - steadySince >= 1000) break;
+  }
   const nodes = leaf.view.renderer.nodes.map((n) => ({ id: n.id, color: n.color ? n.color.rgb : null }));
   return {
     recipes: nodes.filter((n) => n.id.startsWith('Recipes.mdz')),
     otherArchives: nodes.filter((n) => n.id.includes('.mdz') && !n.id.startsWith('Recipes.mdz')),
     notes: nodes.filter((n) => !n.id.includes('.mdz')),
+    // For a failure report: how long it took and the filter state the plugin read.
+    waited: Date.now() - t0,
+    engine: { hasFilter: engine.hasFilter, queries: engine.searchQueries?.length ?? 0, filterKeys: Object.keys(engine.fileFilter ?? {}).length },
   };
 };
 const RED = { a: 1, rgb: 0xff0000 };
@@ -43,7 +62,16 @@ try {
 
   await check('A search filter for notes hides archive documents', async () => {
     const g = await show({ search: 'path:People', colorGroups: [] });
-    return { ok: !g.recipes.length && !g.otherArchives.length && g.notes.length === 2, detail: g.notes };
+    return {
+      ok: !g.recipes.length && !g.otherArchives.length && g.notes.length === 2,
+      detail: {
+        notes: g.notes.map((n) => n.id),
+        archiveNodes: [...g.recipes, ...g.otherArchives].length,
+        firstArchiveNodes: [...g.recipes, ...g.otherArchives].slice(0, 5).map((n) => n.id),
+        waited: g.waited,
+        engine: g.engine,
+      },
+    };
   });
 } finally {
   engine.setOptions(original);

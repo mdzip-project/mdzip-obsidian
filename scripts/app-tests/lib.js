@@ -4,7 +4,12 @@
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const CHECK_TIMEOUT = 30000;
+// Test code keeps running inside Obsidian even when the runner that started it
+// is stopped. Each run gets an id (RUN_ID, set by run.mjs); code from an older
+// run stops at its next check and leaves the vault to the newer one.
+const superseded = () => window.__mdzAppTestRun !== RUN_ID;
 const check = async (name, fn) => {
+  if (superseded()) throw new Error('A newer test run started; this one stops.');
   try {
     const out = await Promise.race([
       fn(),
@@ -103,6 +108,7 @@ const setConfig = (key, value) => {
   app.vault.setConfig(key, value);
 };
 const cleanup = async () => {
+  if (superseded()) return; // the scratch folder and settings are the newer run's now
   for (const m of modals().reverse()) {
     const modal = m.querySelector('.modal');
     if (!['Cancel', 'Do not update', 'Paste normally'].some((t) => clickButton(modal, t))) m.querySelector('.modal-close-button')?.click();
