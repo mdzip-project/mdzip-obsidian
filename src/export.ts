@@ -74,23 +74,14 @@ export function collectNotes(app: App, file: TFile, depth: LinkedNotes): TFile[]
 }
 
 /**
- * The archive type an export of `notes` (the note first) suggests. One note
- * is a document. So are notes that are all embedded in the others (`![[Part]]`):
- * they're parts of one piece. Notes that are only linked stand on their own,
- * so that's a project.
+ * The archive type an export suggests. Exporting a note shares that note: the
+ * notes it links to are its supporting material, so it's a document. Following
+ * links all the way down exports a web of notes, which is a project.
  */
-export function suggestMode(app: App, notes: TFile[]): { mode: ArchiveMode; why: string } {
-  if (notes.length < 2) return { mode: 'document', why: 'one note' };
-  const embedded = new Set<string>();
-  for (const note of notes) {
-    for (const ref of app.metadataCache.getFileCache(note)?.embeds ?? []) {
-      const dest = app.metadataCache.getFirstLinkpathDest(getLinkpath(ref.link), note.path);
-      if (dest) embedded.add(dest.path);
-    }
-  }
-  return notes.slice(1).every((n) => embedded.has(n.path))
-    ? { mode: 'document', why: 'the other notes are embedded in it' }
-    : { mode: 'project', why: 'it links to notes that stand on their own' };
+export function suggestMode(depth: LinkedNotes): { mode: ArchiveMode; why: string } {
+  return depth === 'all'
+    ? { mode: 'project', why: "you're exporting everything it leads to" }
+    : { mode: 'document', why: "you're sharing this note" };
 }
 
 /** Linked files that stay links rather than being copied into an export. */
@@ -122,7 +113,7 @@ export async function buildNoteExport(
   const notes = collectNotes(app, file, depth);
   const archiveDir = noteDirOf(file);
   const several = notes.length > 1;
-  const project = several && (mode ?? suggestMode(app, notes).mode) === 'project';
+  const project = several && (mode ?? suggestMode(depth).mode) === 'project';
 
   const notePaths = new Map<string, string>();
   for (const note of notes) {
@@ -376,7 +367,7 @@ export class ExportModal extends Modal {
 
     new Setting(contentEl)
       .setName('Format')
-      .setDesc("Export as .mdz or .zip: it's the same file either way. A .zip opens with a double-click anywhere; an .mdz opens in MDZip apps.")
+      .setDesc("It's the same file either way. A .zip opens with any zip tool, anywhere. An .mdz opens in MDZip apps, and a zip tool can still open it.")
       .addDropdown((d) =>
         d
           .addOptions({ mdz: '.mdz', zip: '.zip' })
@@ -398,8 +389,8 @@ export class ExportModal extends Modal {
       typeSetting.descEl.empty();
       typeSetting.descEl.appendText(
         mode === 'document'
-          ? 'One document that opens on this note, with the other notes as its parts, like chapters. '
-          : 'A set of notes that each stand on their own, opening on this note. '
+          ? 'One document: this note, with the notes it links to as supporting material. '
+          : 'A set of separate notes to move between, opening on this note. '
       );
       typeSetting.descEl.appendText(
         mode === suggested.mode ? `Suggested, since ${suggested.why}. ` : `Suggested: ${suggested.mode}, since ${suggested.why}. `
@@ -409,7 +400,7 @@ export class ExportModal extends Modal {
     const describeNotes = () => {
       const notes = collectNotes(this.app, this.file, c.notes);
       const n = notes.length - 1;
-      const suggested = suggestMode(this.app, notes);
+      const suggested = suggestMode(c.notes);
       mode = picked ?? suggested.mode;
       typeDropdown?.setValue(mode);
       typeSetting.settingEl.toggle(n > 0);

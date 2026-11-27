@@ -213,7 +213,7 @@ const entriesOf = async (path) => {
   return { leaf, entries: leaf.view.listArchiveEntries().map((e) => e.path).filter((p) => !p.endsWith('/')).sort() };
 };
 
-await check('Linked notes "Notes it links to": a project archive opening on the note, one copy of the shared photo', async () => {
+await check('Linked notes "Notes it links to": a document archive opening on the note, one copy of the shared photo', async () => {
   const { dir, md } = await makeHub('Hub');
   await openFile(md);
   await runExport({ notes: 'direct' });
@@ -265,15 +265,20 @@ const suggestedType = async (notes) => {
   return shown;
 };
 
-await check('Archive type: notes it only links to suggest a project; no type for a single note', async () => {
+await check('Archive type: a document with the notes it links to, a project with everything; no type for a single note', async () => {
   const { md } = await makeHub('Type Hub');
   await openFile(md);
   const linked = await suggestedType('direct');
+  const all = await suggestedType('all');
   const single = await suggestedType('none');
-  return { ok: linked.value === 'project' && linked.visible && /Which to choose/.test(linked.desc) && !single.visible, detail: { linked, single } };
+  return {
+    ok: linked.value === 'document' && linked.visible && /sharing this note/.test(linked.desc) && /Which to choose/.test(linked.desc) &&
+      all.value === 'project' && /everything it leads to/.test(all.desc) && !single.visible,
+    detail: { linked, all, single },
+  };
 });
 
-await check('Archive type: embedded notes suggest a document; choosing Project by hand wins', async () => {
+await check('Archive type: the suggested document is what gets written; choosing Project by hand wins', async () => {
   const dir = await scratch();
   await app.vault.create(`${dir}/Part One.md`, '# Part one\n');
   await app.vault.create(`${dir}/Part Two.md`, '# Part two\n');
@@ -289,7 +294,7 @@ await check('Archive type: embedded notes suggest a document; choosing Project b
   const docManifest = await manifestOf(doc.path);
   const projManifest = await manifestOf(proj.path);
   return {
-    ok: shown.value === 'document' && /embedded/.test(shown.desc) &&
+    ok: shown.value === 'document' &&
       (docManifest?.mode ?? 'document') === 'document' && docManifest?.entryPoint === 'Book.md' && projManifest?.mode === 'project',
     detail: { shown, docManifest, projManifest },
   };
