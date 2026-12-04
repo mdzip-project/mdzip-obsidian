@@ -68,6 +68,7 @@ MDZip works on your device only. It makes no network requests and collects nothi
 ## Learn more
 
 - [Full guide](https://github.com/mdzip-project/mdzip-obsidian/blob/main/docs/guide.md): every feature, command and setting
+- [MDZip for Obsidian on mdzip.org](https://mdzip.org/obsidian): the plugin's page, with a tour of exporting, editing and linking
 - [MDZip.org](https://mdzip.org): what MDZip is and the other tools that open `.mdz` files
 - [Report a bug or ask for a feature](https://github.com/mdzip-project/mdzip-obsidian/issues)
 
