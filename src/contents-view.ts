@@ -258,7 +258,9 @@ export class MdzContentsView extends ItemView {
     container.addEventListener('dragover', (evt) => this.dragOver(evt, ''));
     container.addEventListener('drop', (evt) => this.drop(evt, file, ''));
     container.addEventListener('dragleave', (evt) => {
-      if (!(evt.relatedTarget instanceof Node && container.contains(evt.relatedTarget))) this.highlight(null);
+      // Not `instanceof Node`: a popout window has its own Node.
+      const to = evt.relatedTarget;
+      if (!(to && 'nodeType' in to && container.contains(to as Node))) this.highlight(null);
     });
     const current = view.getCurrentDocument();
     for (const node of tree) this.renderNode(container, node, view, collapsed, current);

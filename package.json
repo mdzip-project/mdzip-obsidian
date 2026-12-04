@@ -1,6 +1,6 @@
 {
   "name": "mdzip-obsidian",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Open and edit .mdz (MDZip) archives: Markdown documents and their images in one file, with folders, links and search.",
   "main": "main.js",
   "scripts": {

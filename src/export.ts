@@ -198,7 +198,7 @@ export async function buildNoteExport(
 
 // ---- Files outside the vault (desktop only) ----
 
-/* eslint-disable @typescript-eslint/no-require-imports -- Node and Electron exist only on desktop; loaded on demand. */
+// Node and Electron exist only on desktop, so they're loaded on demand through window.require.
 type NodeFs = { existsSync(p: string): boolean; statSync(p: string): { isDirectory(): boolean }; promises: { writeFile(p: string, d: Uint8Array): Promise<void> } };
 const nodeRequire = (id: string): unknown => (window as unknown as { require?: (id: string) => unknown }).require?.(id);
 const fs = () => nodeRequire('fs') as NodeFs;
@@ -211,8 +211,8 @@ type Remote = {
   dialog?: { showOpenDialog(o: object): Promise<{ canceled: boolean; filePaths: string[] }> };
 };
 function remote(): Remote | undefined {
-  return ((nodeRequire('electron') as { remote?: Remote } | undefined)?.remote ??
-    safe(() => nodeRequire('@electron/remote') as Remote)) as Remote | undefined;
+  return (nodeRequire('electron') as { remote?: Remote } | undefined)?.remote ??
+    safe(() => nodeRequire('@electron/remote') as Remote);
 }
 
 /** The user's Downloads folder (wherever the system keeps it), else their home folder. */
@@ -241,7 +241,6 @@ function showInFolder(path: string): boolean {
   shell.showItemInFolder(path);
   return true;
 }
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 function safe<T>(fn: () => T): T | undefined {
   try {
@@ -253,10 +252,10 @@ function safe<T>(fn: () => T): T | undefined {
 
 /** `folder/name.ext`, or `name 1.ext`, `name 2.ext`, … if that's taken, on disk. */
 function availableDiskPath(folder: string, name: string, ext: string): string {
-  const join = nodePath().join;
-  let path = join(folder, `${name}.${ext}`);
-  for (let n = 1; fs().existsSync(path); n++) path = join(folder, `${name} ${n}.${ext}`);
-  return path;
+  const path = nodePath();
+  let file = path.join(folder, `${name}.${ext}`);
+  for (let n = 1; fs().existsSync(file); n++) file = path.join(folder, `${name} ${n}.${ext}`);
+  return file;
 }
 
 /** Whether exports can be saved outside the vault here. */
@@ -266,8 +265,9 @@ export function canSaveOutsideVault(): boolean {
 
 // ---- Exporting ----
 
-/** Characters a file name can't have on Windows, macOS or Linux. */
-const BAD_NAME = /[\\/:*?"<>|\u0000-\u001f]/;
+/** Whether a name has a character a file name can't have on Windows, macOS or Linux: \ / : * ? " < > | or a control character. */
+const hasBadNameChar = (name: string): boolean =>
+  /[\\/:*?"<>|]/.test(name) || [...name].some((c) => c.charCodeAt(0) < 0x20);
 
 /**
  * Export `file` with the given name and choices: build it, save it without
@@ -354,7 +354,7 @@ export class ExportModal extends Modal {
 
     const nameSetting = new Setting(contentEl).setName('File name');
     const checkName = () => {
-      const bad = !name.trim() ? 'Enter a name.' : BAD_NAME.test(name) ? 'A file name can\'t contain \\ / : * ? " < > |' : '';
+      const bad = !name.trim() ? 'Enter a name.' : hasBadNameChar(name) ? 'A file name can\'t contain \\ / : * ? " < > |' : '';
       nameSetting.setDesc(bad || `${name.trim()}.${c.format}`);
       nameSetting.descEl.toggleClass('mdz-path-prompt-error', !!bad);
       exportButton?.setDisabled(!!bad);

@@ -1,7 +1,7 @@
 {
   "id": "mdzip",
   "name": "MDZip",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "minAppVersion": "1.13.7",
   "description": "Export a note with its images, attachments and linked notes as one .mdz or .zip file (it's the same file either way). Open, edit, search and graph .mdz files like any note, on desktop and mobile.",
   "author": "mdzip-project",
