@@ -21,6 +21,8 @@ export type ArchiveMode = 'document' | 'project';
 
 /** Where the dialog's "Which to choose?" goes: mdzip.org's explanation of the two archive types (a share link, stable across site changes). */
 export const ARCHIVE_TYPE_HELP = 'https://mdzip.org/modes';
+/** Where the Format help's "MDZip apps" goes: mdzip.org's list of apps and tools that open .mdz. */
+export const MDZ_APPS = 'https://mdzip.org/apps';
 
 /** The export dialog's choices, remembered in the plugin settings. */
 export interface ExportChoices {
@@ -365,9 +367,11 @@ export class ExportModal extends Modal {
       })
     );
 
-    new Setting(contentEl)
-      .setName('Format')
-      .setDesc("It's the same file either way. A .zip opens with any zip tool, anywhere. An .mdz opens in MDZip apps, and a zip tool can still open it.")
+    const formatSetting = new Setting(contentEl).setName('Format');
+    formatSetting.descEl.appendText("It's the same file either way. A .zip opens with any zip tool, anywhere. An .mdz opens in ");
+    formatSetting.descEl.createEl('a', { text: 'MDZip apps', href: MDZ_APPS });
+    formatSetting.descEl.appendText(', and a zip tool can still open it.');
+    formatSetting
       .addDropdown((d) =>
         d
           .addOptions({ mdz: '.mdz', zip: '.zip' })

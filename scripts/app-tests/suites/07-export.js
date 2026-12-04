@@ -278,6 +278,22 @@ await check('Archive type: a document with the notes it links to, a project with
   };
 });
 
+await check('Format help links "MDZip apps" to the list of apps that open .mdz', async () => {
+  const { md } = await makeHub('Format Hub');
+  await openFile(md);
+  app.commands.executeCommandById('mdzip:export-note-as-mdz');
+  const dialog = await waitFor(() => lastModal(), 3000);
+  const row = selectIn(dialog, 'Format').closest('.setting-item');
+  const link = row.querySelector('.setting-item-description a');
+  const shown = { text: link?.textContent, href: link?.getAttribute('href'), desc: row.querySelector('.setting-item-description')?.textContent };
+  dialog.querySelector('.modal-header-button, .modal-close-button')?.click();
+  await sleep(300);
+  return {
+    ok: shown.text === 'MDZip apps' && shown.href === 'https://mdzip.org/apps' && /a zip tool can still open it\.$/.test(shown.desc),
+    detail: shown,
+  };
+});
+
 await check('Archive type: the suggested document is what gets written; choosing Project by hand wins', async () => {
   const dir = await scratch();
   await app.vault.create(`${dir}/Part One.md`, '# Part one\n');

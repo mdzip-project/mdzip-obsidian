@@ -2,7 +2,7 @@
 
 Export a note, its images and the notes it links to as one .zip file. Or save it as .mdz: it's the same file either way. No attachments folder to zip up by hand, and no broken image links on the other end.
 
-MDZip (`.mdz`) is a ZIP of plain Markdown, so anyone can open it: with any unzip tool, in Obsidian with this plugin, or in MDZip Studio, VS Code or [MDZip.org](https://mdzip.org). And this plugin opens `.mdz` files right in Obsidian, so you can keep a note and its pictures together as one file and edit it like any other note.
+MDZip (`.mdz`) is Markdown without the loose ends. It's a ZIP of plain Markdown, so anyone can open it: with any unzip tool, in Obsidian with this plugin, or in [any MDZip app](https://mdzip.org/apps). And this plugin opens `.mdz` files right in Obsidian, so you can keep a note and its pictures together as one file and edit it like any other note.
 
 ![An .mdz open in Obsidian, with its documents and images listed in the Archive contents pane](https://raw.githubusercontent.com/mdzip-project/mdzip-obsidian/main/docs/images/welcome.webp)
 
