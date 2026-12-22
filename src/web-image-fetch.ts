@@ -95,10 +95,10 @@ export function webImageFetcher(
     if (isLocalHost(url.hostname)) return { ok: false, reason: 'local-address' };
     if (signal?.aborted) return { ok: false, reason: 'canceled' };
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | undefined;
     let onAbort: (() => void) | undefined;
     const stop = new Promise<MdzipWebImageFetchResult>((resolve) => {
-      timer = setTimeout(() => resolve({ ok: false, reason: 'timeout' }), timeoutMs);
+      timer = window.setTimeout(() => resolve({ ok: false, reason: 'timeout' }), timeoutMs);
       onAbort = () => resolve({ ok: false, reason: 'canceled' });
       signal?.addEventListener('abort', onAbort, { once: true });
     });
@@ -125,7 +125,7 @@ export function webImageFetcher(
     try {
       return await Promise.race([download, stop]);
     } finally {
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       if (onAbort) signal?.removeEventListener('abort', onAbort);
     }
   };

@@ -16,14 +16,14 @@ import {
   type MdzipWebImageFetcher,
   type MdzipWebImageFetchResult,
 } from './web-images';
-import { webImageFetcher, type ImageRequest } from './web-image-fetch';
+import { webImageFetcher } from './web-image-fetch';
 
 /** The line under every offer. */
 export const WEB_IMAGES_HINT = "Downloading contacts those websites. Only copy images you're allowed to share.";
 
 /** Downloads through Obsidian's requestUrl: no CORS limits, and it works on mobile. */
 export function obsidianFetcher(): MdzipWebImageFetcher {
-  return webImageFetcher(requestUrl as unknown as ImageRequest);
+  return webImageFetcher(requestUrl);
 }
 
 /** A fetcher that asks `fetch` once per URL and remembers the answer, so a second pass doesn't go back to the web. */
@@ -232,7 +232,7 @@ export async function downloadWebImagesIntoFile(
     if (first.added.length) {
       await changeArchive(app, file, async (bytes) => {
         result = await downloadWebImagesIntoArchive(bytes, fetchImage, { recordSources: choice.record });
-        return result.bytes.slice().buffer as ArrayBuffer;
+        return result.bytes.slice().buffer;
       });
     }
     new WebImagesResultModal(app, result).open();

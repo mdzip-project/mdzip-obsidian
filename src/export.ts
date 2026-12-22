@@ -300,7 +300,7 @@ export async function exportNote(
     let web: MdzipWebImageDownloadResult | null = null;
     if (choices.webImages) {
       web = await downloadWithProgress(app, built.bytes, choices.recordSources);
-      if (!web.canceled && web.added.length) built.bytes = web.bytes.slice().buffer as ArrayBuffer;
+      if (!web.canceled && web.added.length) built.bytes = web.bytes.slice().buffer;
     }
     const ext = choices.format;
     let saved: string;

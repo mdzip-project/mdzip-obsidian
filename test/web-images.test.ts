@@ -20,6 +20,9 @@ import {
 } from '../src/web-images.ts';
 import { isLocalHost, webImageFetcher, type ImageRequest } from '../src/web-image-fetch.ts';
 
+// The fetcher uses window's timers, as Obsidian plugins should (popout windows).
+(globalThis as { window?: unknown }).window ??= globalThis;
+
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3]);
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46]);
 const SVG = new TextEncoder().encode('<?xml version="1.0"?>\n<!-- logo -->\n<svg xmlns="http://www.w3.org/2000/svg"></svg>');

@@ -664,7 +664,7 @@ export async function downloadWebImagesIntoArchive(
 
   let manifest: MdzManifest | undefined;
   if (recordSources) {
-    const current = (await archive.readManifest()) ?? ({} as MdzManifest);
+    const current = (await archive.readManifest()) ?? {};
     const retrieved = now().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const previous = (current as { assetSources?: unknown }).assetSources;
     const sources: Record<string, unknown> =
