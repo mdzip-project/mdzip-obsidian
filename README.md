@@ -8,8 +8,8 @@ MDZip (`.mdz`) is Markdown without the loose ends. It's a ZIP of plain Markdown,
 
 ## What you can do
 
-- **Export a note to share.** Right-click a note and choose **Export as .mdz or .zip…**. You get one file holding the note, its images and attachments, plus the notes it links to if you like. Save it as `.mdz` or `.zip`: it's the same file either way, so the person you send it to can just unzip it. Nothing in your vault changes.
-- **Keep a note and its images together.** Choose **Convert to MDZip** (or paste an image and choose **Convert**), and the note and its pictures live in one `.mdz` that you keep editing like any other note.
+- **Export a note to share.** Right-click a note and choose **Export as .mdz or .zip…**. You get one file holding the note, its images and attachments, plus the notes it links to if you like. If the note shows images from the web, it offers to download them into the file too. Save it as `.mdz` or `.zip`: it's the same file either way, so the person you send it to can just unzip it. Nothing in your vault changes.
+- **Keep a note and its images together.** Choose **Convert to MDZip** (or paste an image and choose **Convert**), and the note and its pictures live in one `.mdz` that you keep editing like any other note. Images from the web can go in too, if you say so.
 - **Open `.mdz` files people send you.** Drop one into your vault and click it. Live preview, source mode, reading view, properties and hotkeys work as usual.
 - **Search, link and graph them.** MDZip search looks inside every archive, and archive documents appear in the graph linked to your notes.
 - **On your phone too.** Works in Obsidian's mobile app.
@@ -63,7 +63,7 @@ Exporting doesn't have these limits. Your notes stay as `.md` files, and the `.m
 
 ## Privacy
 
-MDZip works on your device only. It makes no network requests and collects nothing. It writes outside your vault only when you export to a folder you choose. [Details](https://github.com/mdzip-project/mdzip-obsidian/blob/main/docs/guide.md#privacy).
+MDZip works on your device and collects nothing. It goes online only when you ask it to download a note's images from the web into an `.mdz`, and then only to the websites those images come from. It writes outside your vault only when you export to a folder you choose. [Details](https://github.com/mdzip-project/mdzip-obsidian/blob/main/docs/guide.md#privacy).
 
 ## Learn more
 

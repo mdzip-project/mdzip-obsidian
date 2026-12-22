@@ -7,6 +7,8 @@ import { MdzArchiveCore, MdzPackagerCore } from '@mdzip/core-js';
 import { availablePath, type ArchiveImage, noteDirOf, packEmbeddedImages, vaultLookup } from './convert';
 import { safeFileStem } from './images';
 import { rewriteForArchive } from './link-rewrite';
+import { imageCount, scanMarkdownWebImages, type MdzipWebImageDownloadResult } from './web-images';
+import { badgesNote, downloadWithProgress, WEB_IMAGES_HINT, WebImagesResultModal } from './web-images-ui';
 
 export type ExportFormat = 'mdz' | 'zip';
 /** `vault`: next to the note. `folder`: a folder on this computer (desktop only). */
@@ -31,9 +33,20 @@ export interface ExportChoices {
   /** The folder for `folder`; empty means the Downloads folder. */
   folder: string;
   notes: LinkedNotes;
+  /** Download the notes' images from the web into the file (asked only when they have some). */
+  webImages: boolean;
+  /** Record where each downloaded image came from, in the manifest's `assetSources`. */
+  recordSources: boolean;
 }
 
-export const DEFAULT_EXPORT: ExportChoices = { format: 'mdz', destination: 'folder', folder: '', notes: 'direct' };
+export const DEFAULT_EXPORT: ExportChoices = {
+  format: 'mdz',
+  destination: 'folder',
+  folder: '',
+  notes: 'direct',
+  webImages: true,
+  recordSources: true,
+};
 
 /** The most notes one export takes, so "everything" in a big vault stays sane. */
 const MAX_NOTES = 500;
@@ -282,6 +295,13 @@ export async function exportNote(
 ): Promise<string | null> {
   try {
     const built = await buildNoteExport(app, file, name, choices.notes, mode);
+    // Images from the web, if the user chose to download them (the dialog
+    // only offers it when there are some).
+    let web: MdzipWebImageDownloadResult | null = null;
+    if (choices.webImages) {
+      web = await downloadWithProgress(app, built.bytes, choices.recordSources);
+      if (!web.canceled && web.added.length) built.bytes = web.bytes.slice().buffer as ArrayBuffer;
+    }
     const ext = choices.format;
     let saved: string;
     let onDisk = false;
@@ -296,10 +316,16 @@ export async function exportNote(
       await app.vault.createBinary(saved, built.bytes);
     }
 
-    const counts = [plural(built.notes - 1, 'linked note'), plural(built.images, 'image'), plural(built.attachments, 'attachment')].filter(Boolean);
+    const counts = [
+      plural(built.notes - 1, 'linked note'),
+      plural(built.images, 'image'),
+      plural(web?.added.length ?? 0, 'image') && `${plural(web?.added.length ?? 0, 'image')} from the web`,
+      plural(built.attachments, 'attachment'),
+    ].filter(Boolean);
     const fragment = createFragment((f) => {
       f.appendText(`Exported ${saved}` + (counts.length ? ` with ${listOf(counts)}` : '') + (built.project ? ', as a project' : '') + '.');
       if (!onDisk && ext === 'zip') f.appendText(" Obsidian doesn't list .zip files; find it in the vault's folder.");
+      if (web?.canceled) f.appendText(' Downloading was canceled, so its images from the web still load from the web.');
       if (onDisk) {
         f.createEl('br');
         const link = f.createEl('a', { text: 'Show in folder', href: '#' });
@@ -310,6 +336,9 @@ export async function exportNote(
       }
     });
     new Notice(fragment, 8000);
+    if (web && !web.canceled && web.failed.length) {
+      new WebImagesResultModal(app, web, `The file was saved as ${saved}.`).open();
+    }
     return saved;
   } catch (err) {
     new Notice(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -383,6 +412,7 @@ export class ExportModal extends Modal {
       );
 
     const notesSetting = new Setting(contentEl).setName('Linked notes');
+    const notesWatchers: (() => void)[] = [];
     // The archive type follows the suggestion until it's picked by hand. It
     // isn't remembered: what fits depends on the note.
     const typeSetting = new Setting(contentEl).setName('Archive type');
@@ -425,6 +455,7 @@ export class ExportModal extends Modal {
         .onChange((v) => {
           c.notes = v as LinkedNotes;
           describeNotes();
+          for (const watch of notesWatchers) watch();
         })
     );
     // Keep the type row under "Linked notes".
@@ -437,6 +468,44 @@ export class ExportModal extends Modal {
       });
     });
     describeNotes();
+
+    // Images from the web: offered when the notes going in use some.
+    const webSetting = new Setting(contentEl).setName('Images from the web');
+    const recordSetting = new Setting(contentEl)
+      .setName('Note where each one came from')
+      .setDesc("Records each image's web address in the file's manifest.")
+      .addToggle((t) => t.setValue(c.recordSources).onChange((v) => (c.recordSources = v)));
+    recordSetting.settingEl.addClass('mdz-setting-indent');
+    webSetting.addToggle((t) =>
+      t.setValue(c.webImages).onChange((v) => {
+        c.webImages = v;
+        showRecord();
+      })
+    );
+    let webCount = 0;
+    const showRecord = () => recordSetting.settingEl.toggle(webCount > 0 && c.webImages);
+    let scanRun = 0;
+    const describeWeb = async () => {
+      const run = ++scanRun;
+      const texts = await Promise.all(collectNotes(this.app, this.file, c.notes).map((n) => this.app.vault.cachedRead(n)));
+      if (run !== scanRun) return;
+      const scan = scanMarkdownWebImages(...texts);
+      const using = texts.filter((t) => scanMarkdownWebImages(t).urls.length).length;
+      webCount = scan.urls.length;
+      webSetting.settingEl.toggle(webCount > 0);
+      webSetting.descEl.empty();
+      webSetting.descEl.appendText(
+        `${using > 1 ? `These ${using} notes use` : 'The note uses'} ${imageCount(webCount)} from the web. Download them into the file? `
+      );
+      const badges = badgesNote(scan.badges.length);
+      if (badges) webSetting.descEl.appendText(`${badges} `);
+      webSetting.descEl.appendText(WEB_IMAGES_HINT);
+      showRecord();
+    };
+    webSetting.settingEl.toggle(false);
+    recordSetting.settingEl.toggle(false);
+    void describeWeb();
+    notesWatchers.push(() => void describeWeb());
 
     if (outside) {
       const folderSetting = new Setting(contentEl).setName('Folder');
@@ -479,7 +548,8 @@ export class ExportModal extends Modal {
     const run = async () => {
       if (!checkName()) return;
       exportButton?.setDisabled(true);
-      const saved = await exportNote(this.app, this.file, name.trim(), c, mode);
+      // Download only when the dialog offered it.
+      const saved = await exportNote(this.app, this.file, name.trim(), { ...c, webImages: c.webImages && webCount > 0 }, mode);
       this.onDone(c, saved);
       if (saved) this.close();
       else exportButton?.setDisabled(false);

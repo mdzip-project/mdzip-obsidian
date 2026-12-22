@@ -25,6 +25,7 @@ import { archiveActions, type ArchiveActions } from './archive-actions';
 import { imageMarkup } from './image-insert-modal';
 import { ConvertNoteModal, convertNoteToMdz, InsertTarget, pasteIntoVault } from './convert';
 import { DEFAULT_EXPORT, ExportModal } from './export';
+import { downloadWebImagesIntoFile } from './web-images-ui';
 import { dropPosition, imageFiles, readNow } from './images';
 import { watchArchiveRenames } from './archive-rename';
 import { attachmentFolder, describeFolder } from './attachment-folder';
@@ -142,6 +143,13 @@ export default class MdzPlugin extends Plugin {
                 .onClick(() => void addSupportFile(this.app, file, kind))
             );
           }
+          menu.addItem((item) =>
+            item
+              .setSection('action')
+              .setTitle('Download web images…')
+              .setIcon('image-down')
+              .onClick(() => void this.downloadWebImages(file))
+          );
         } else if (ext === 'md') {
           menu.addItem((item) =>
             item
@@ -224,7 +232,7 @@ export default class MdzPlugin extends Plugin {
       checkCallback: (checking: boolean) => {
         const view = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (view && !(view instanceof MdzView) && view.file?.extension === 'md') {
-          if (!checking) void convertNoteToMdz(this.app, view);
+          if (!checking) void this.offerAfterConvert(convertNoteToMdz(this.app, view));
           return true;
         }
         return false;
@@ -301,6 +309,7 @@ export default class MdzPlugin extends Plugin {
     );
     onArchive('make-entry-point', 'Make current document the entry point', (file, doc) => void this.actions.setEntryPoint(file, doc));
     onArchive('delete-document', 'Delete current document from archive', (file, doc) => void this.actions.remove(file, doc, false));
+    onArchive('download-web-images', 'Download web images into archive…', (file) => void this.downloadWebImages(file));
   }
 
   async loadSettings(): Promise<void> {
@@ -335,8 +344,10 @@ export default class MdzPlugin extends Plugin {
     if (!file) return;
     const act = async (convert: boolean) => {
       if (convert) {
-        await convertNoteToMdz(this.app, view, files, source, target, (path, image, alt) =>
-          imageMarkup(this.app, this.settings.archiveImages, path, image, alt)
+        await this.offerAfterConvert(
+          convertNoteToMdz(this.app, view, files, source, target, (path, image, alt) =>
+            imageMarkup(this.app, this.settings.archiveImages, path, image, alt)
+          )
         );
       }
       else await pasteIntoVault(this.app, file, editor, files, source, target);
@@ -609,7 +620,13 @@ export default class MdzPlugin extends Plugin {
       await leaf.openFile(file);
       view = leaf.view instanceof MarkdownView ? leaf.view : null;
     }
-    if (view) await convertNoteToMdz(this.app, view);
+    if (view) await this.offerAfterConvert(convertNoteToMdz(this.app, view));
+  }
+
+  /** After Convert to MDZip: if the note shows images from the web, offer to download them into the new .mdz. */
+  private async offerAfterConvert(converting: Promise<TFile | null>): Promise<void> {
+    const file = await converting;
+    if (file) await this.downloadWebImages(file, true);
   }
 
   /**
@@ -673,6 +690,21 @@ export default class MdzPlugin extends Plugin {
       this.settings = { ...this.settings, export: choices };
       void this.saveSettings();
     }).open();
+  }
+
+  /** Offer to download an archive's web images into it, remembering "Note where each one came from" with Export's. */
+  private downloadWebImages(file: TFile, quiet = false): Promise<void> {
+    const choices = { ...DEFAULT_EXPORT, ...this.settings.export };
+    return downloadWebImagesIntoFile(
+      this.app,
+      file,
+      choices.recordSources,
+      (recordSources) => {
+        this.settings = { ...this.settings, export: { ...this.settings.export, recordSources } };
+        void this.saveSettings();
+      },
+      quiet
+    );
   }
 
   /**

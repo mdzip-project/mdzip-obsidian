@@ -145,6 +145,7 @@ Welcome to the MDZip test vault. Start with [[Test Plan]].
 - ![[diagram.svg]] and ![[photo.png|120]]
 - [[paper.pdf]] — a 2-page PDF; [[paper.pdf#page=2|page 2]]
 - [[measurements.csv]], [[settings.json]], [[Map.canvas]]
+- [[Web Images]] — images from the web, for *Download web images*
 """,
         "Test Plan.md": TEST_PLAN,
         "Paste Here.md": """# Paste Here
@@ -159,6 +160,30 @@ It embeds a vault image, so converting should copy it into the archive:
 
 Paste below this line:
 
+""",
+        "Web Images.md": """# Web Images
+
+A note that shows images from the web, for testing **Download web images**.
+Export it (*Export as .mdz or .zip…*), or export it with the download off and
+run *MDZip: Download web images into archive…* on the `.mdz`.
+
+A real image, which should be downloaded into `images/`:
+
+![MDZip tile](https://raw.githubusercontent.com/mdzip-project/.github/main/announcements/2026-12-21-itsfoss/tile.png)
+
+One that isn't there, listed as *not found (404)*:
+
+![missing](https://raw.githubusercontent.com/mdzip-project/.github/main/announcements/no-such-image.png)
+
+An `http:` address, listed as *not a secure (https) address*:
+
+<img src="http://example.com/plain.png" width="40">
+
+A status badge, which stays a link and isn't counted:
+
+![badge](https://img.shields.io/badge/mdzip-test-lightgrey)
+
+In code, which isn't an image and stays as written: `![code](https://raw.githubusercontent.com/mdzip-project/.github/main/announcements/2026-12-21-itsfoss/tile.png)`
 """,
         "People/Ada Lovelace.md": """---
 tags: [person]
@@ -265,6 +290,12 @@ Each item says where to look. Tick them off as you go. (Re-run
 - [ ] Settings → MDZip → *Images pasted into archives* → *Ask each time*, then paste: the Insert image dialog shows the image's size. Choose HTML, width 150, Center: it appears centered at 150 px, in live preview and reading view. *Wrap right* lets the text flow beside it. *Cancel* inserts nothing.
 - [ ] In [[Paste Here]], paste an image: the convert dialog appears; *Convert* turns it into `Paste Here.mdz`, copies `photo.png` in, updates links.
 - [ ] *Paste normally* saves to `Attachments/` as usual.
+
+## Images from the web
+- [ ] Export [[Web Images]] to the vault: the dialog says the note uses 3 images from the web and that 1 status badge stays a link. With *Images from the web* on, the result lists 2 failures (not found (404), not a secure (https) address). The `.mdz` has `images/tile.png`, the tile shows, and `manifest.json` has its `assetSources`.
+- [ ] Export it again with *Note where each one came from* off: no `assetSources`.
+- [ ] Export it with *Images from the web* off: no download, the links stay. On that `.mdz`, *MDZip: Download web images into archive…* asks first; *Not now* changes nothing, *Download* adds the tile.
+- [ ] *Convert to MDZip* on a copy of [[Web Images]]: once converted, it asks to download the 3 images; *Download* adds the tile. A note with no web images converts without asking.
 
 ## Graph, search and links panel
 - [ ] Graph view: archive documents appear as nodes; edges between notes and archive documents; no faded stand-ins for links that resolve.
