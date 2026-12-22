@@ -333,3 +333,14 @@
   background-color: var(--background-modifier-hover);
   border-radius: var(--radius-s);
 }
+
+/* Downloading images from the web (Export, Download web images) */
+.mdz-setting-indent {
+  padding-left: var(--size-4-6);
+}
+.mdz-web-images-progress {
+  width: 100%;
+}
+.mdz-web-images-failures code {
+  word-break: break-all;
+}

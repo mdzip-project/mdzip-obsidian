@@ -28,6 +28,7 @@ export interface ArchiveImage {
  * archive under `images/` and their links rewritten to point there; the vault
  * copies are left alone, since other notes may use them. `newImages`
  * (pasted or dropped) are added the same way and linked at `target`.
+ * Returns the converted file (the same TFile, renamed), or null if it failed.
  */
 export async function convertNoteToMdz(
   app: App,
@@ -38,9 +39,9 @@ export async function convertNoteToMdz(
   /** Markup for each new image (the "Images pasted into archives" setting); null leaves it out. */
   markup: (path: string, image: File, alt: string) => Promise<string | null> = async (path, _image, alt) =>
     `![${alt}](${path})`
-): Promise<void> {
+): Promise<TFile | null> {
   const file = view.file;
-  if (!file || file.extension !== 'md') return;
+  if (!file || file.extension !== 'md') return null;
   const editor = view.editor;
 
   try {
@@ -146,8 +147,10 @@ export async function convertNoteToMdz(
       `Converted ${oldName} to ${file.name}.` +
         (copied ? ` Copied ${copied} image${copied === 1 ? '' : 's'} into the archive.` : '')
     );
+    return file;
   } catch (err) {
     new Notice(`Converting ${file.name} failed: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
   }
 }
 
